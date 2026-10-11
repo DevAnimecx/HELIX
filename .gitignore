@@ -1,0 +1,42 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+build/
+dist/
+.eggs/
+
+# Virtual environments and local configuration
+.venv/
+venv/
+.env
+.env.*
+!.env.example
+
+# Tests and coverage
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+
+# HELIX runtime state
+helix-workspace/
+helix-demo-workspace/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+events.jsonl
+.helix-memory.sqlite
+
+# Editors and operating systems
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Local secrets and provider data
+*.pem
+*.key
+secrets/

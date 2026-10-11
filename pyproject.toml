@@ -1,0 +1,83 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "helix-skills"
+version = "0.1.0"
+description = "An experimental framework for observable, evidence-guided skill evolution."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+authors = [{ name = "Adarsh Kushwah" }]
+maintainers = [{ name = "Adarsh Kushwah" }]
+keywords = [
+    "ai-agents",
+    "agent-skills",
+    "skill-evolution",
+    "observability",
+    "research-prototype",
+]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Software Development :: Quality Assurance",
+]
+dependencies = []
+
+[project.optional-dependencies]
+dev = [
+    "build>=1.2",
+    "pytest>=8",
+    "pytest-cov>=5",
+    "ruff>=0.8",
+    "twine>=5",
+]
+
+[project.scripts]
+helix = "helix.cli:main"
+helix-demo = "helix.demo:main"
+helix-live = "helix.live:main"
+
+[project.urls]
+Homepage = "https://github.com/DevAnimecx/HELIX"
+Repository = "https://github.com/DevAnimecx/HELIX"
+Issues = "https://github.com/DevAnimecx/HELIX/issues"
+Changelog = "https://github.com/DevAnimecx/HELIX/blob/main/CHANGELOG.md"
+Security = "https://github.com/DevAnimecx/HELIX/security/policy"
+
+[tool.setuptools.packages.find]
+include = ["helix*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.coverage.run]
+source = ["helix"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["helix", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "C4", "RUF"]
+ignore = ["E501"]
+
+[tool.ruff.format]
+quote-style = "single"
+docstring-code-format = true
