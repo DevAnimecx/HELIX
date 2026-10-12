@@ -59,3 +59,73 @@ The repository deliberately separates:
 
 See the feature-by-feature [implementation status](docs/IMPLEMENTATION_STATUS.md) for the exact gaps.
 
+## Quick start
+
+### Requirements
+
+- Python **3.12+**
+- Git
+- pytest (installed through the development extra)
+- A Unix-like shell for the examples below; PowerShell equivalents are shown where useful
+- Optional: Docker with a trusted local image containing Python and pytest for the oracle
+- Optional: an OpenAI-compatible Chat Completions endpoint for the experimental adapter
+
+```bash
+git clone https://github.com/DevAnimecx/HELIX.git
+cd HELIX
+python -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\Activate.ps1
+python -m pip install -e ".[dev]"
+python -m pytest -q
+```
+
+Run the quality gates locally:
+
+```bash
+python -m ruff check .
+python -m ruff format --check .
+python -m pytest --cov=helix --cov-report=term-missing
+python -m build
+```
+
+### Create and run a skill
+
+```bash
+helix create greeting --root skills
+helix validate skills/greeting
+helix run skills/greeting --input '{"text":"Hello HELIX"}'
+helix test skills/greeting
+```
+
+The scaffold is an intentionally small **echo** example. It reads a JSON object from standard input and writes a JSON object to standard output. It is not an automatically generated solution to an arbitrary task. Start adapting it with the [skill authoring guide](docs/SKILL_GUIDE.md).
+
+### Run the deterministic evolution demo
+
+```bash
+helix-demo --workspace ./helix-demo-workspace
+```
+
+Use a **new, empty workspace** each time. The demo creates a deliberately faulty echo skill, observes a case-preservation failure, stages a repair, runs the test gate, and validates the result on separate held-out inputs. The oracle is local and visible. This is a reproducible integration demonstration, not a benchmark or a general model-based agent.
+
+Expected shape:
+
+```json
+{
+  "before_pass_rate": 0.0,
+  "after_pass_rate": 1.0,
+  "training_oracle": "FAIL",
+  "note": "Demonstration oracle is local, visible, and not isolated."
+}
+```
+
+## How it works
+
+1. **Package.** A skill directory contains `SKILL.md`, `prompts/`, `scripts/run.py`, `tests/`, `meta/`, and `.helix/` state.
+2. **Execute.** HELIX runs `scripts/run.py` with JSON stdin and captures a trace containing input, output, stdout, stderr, return code, timing, and timeout status.
+3. **Observe.** An adapter maps the trace to `FOLLOW`, `NOT_FOLLOW`, or `NOT_COVERED` labels for each instruction. The judge never receives the oracle verdict.
+4. **Diagnose.** Deterministic revision questions are derived from labels and, when supplied, a pass/fail verdict.
+5. **Propose.** A candidate must target a mutable file and cite observed evidence. The engine does not trust model output.
+6. **Stage.** The candidate is applied to a temporary copy of the package. Instruction IDs, package validation, and the skill test gate must pass.
+7. **Select.** Only a strict improvement on held-out validation tasks—without a training regression—is retained as a child branch.
+8. **Record.** Frontier state, strategy observations, and optional Git snapshots preserve lineage. Runtime directories and JSON remain the source of truth.
+
