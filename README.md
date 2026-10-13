@@ -129,3 +129,64 @@ Expected shape:
 7. **Select.** Only a strict improvement on held-out validation tasks—without a training regression—is retained as a child branch.
 8. **Record.** Frontier state, strategy observations, and optional Git snapshots preserve lineage. Runtime directories and JSON remain the source of truth.
 
+## Repository layout
+
+```text
+HELIX/
+├── helix/                         # Python package
+│   ├── core.py                    # Parser, scaffold, executor, test gate, Git helper
+│   ├── diagnostics.py             # Coverage labels, revision questions, SQLite memory
+│   ├── verifier.py                # Assertion registry and Docker-backed oracle
+│   ├── evolution.py               # Candidate staging, selection, frontier, lineage
+│   ├── ecosystem.py               # Registry, contracts, environments, crossover
+│   ├── workflows.py               # Opt-in crossover, dreaming, pairing, sharing
+│   ├── openai_adapter.py          # OpenAI-compatible model adapter
+│   ├── meta_pipeline.py           # Five-role experimental model pipeline
+│   ├── routing.py                 # Deterministic hierarchy routing
+│   ├── selection.py               # Budget, Pareto, and plateau primitives
+│   ├── conditions.py              # Declarative activation conditions
+│   ├── worker.py                  # Optional Docker worker
+│   ├── gitstore.py                # Bare-repository snapshots
+│   ├── demo.py                    # Deterministic local demonstration
+│   └── live.py                    # Experimental real-provider command
+├── examples/
+│   ├── echo/                      # Example skill package
+│   ├── live/                      # Public task and oracle-test format
+│   └── routing/                   # Example hierarchy
+├── tests/                         # Project test suite
+├── docs/                          # Analysis, architecture, CLI, skill guide, status
+├── .github/                       # CI, CodeQL, issue and PR templates
+├── CONTRIBUTING.md
+├── CODE_OF_CONDUCT.md
+├── CHANGELOG.md
+├── CITATION.cff
+├── SECURITY.md
+├── LICENSE
+└── pyproject.toml
+```
+
+## Skill package format
+
+```text
+skills/my_skill/
+├── SKILL.md               # 5–25 EARS-style instruction blocks
+├── prompts/               # system.md and context.md
+├── scripts/run.py         # JSON stdin → JSON stdout
+├── tests/                 # pytest tests for the skill
+├── coverage/              # Reserved for coverage artifacts
+├── meta/                  # Five meta-agent prompt files
+└── .helix/                # Package-local state and lineage metadata
+```
+
+Example instruction:
+
+```text
+INSTR-greeting-001
+WHEN the input contains a text value
+THE SKILL SHALL return the input text
+CONSTRAINT: preserve the input text exactly
+OUTPUT: a JSON object containing the result
+```
+
+The parser enforces instruction counts, IDs, ordering, and a conservative "no compound behavior" heuristic. It cannot prove that the natural-language condition is observable or that the behavior is atomic. See the [skill authoring guide](docs/SKILL_GUIDE.md) for the exact grammar and limitations.
+
