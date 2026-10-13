@@ -190,3 +190,49 @@ OUTPUT: a JSON object containing the result
 
 The parser enforces instruction counts, IDs, ordering, and a conservative "no compound behavior" heuristic. It cannot prove that the natural-language condition is observable or that the behavior is atomic. See the [skill authoring guide](docs/SKILL_GUIDE.md) for the exact grammar and limitations.
 
+## CLI
+
+```bash
+helix --version
+helix create NAME --root skills
+helix validate skills/NAME
+helix run skills/NAME --input '{"text":"hello"}'
+helix test skills/NAME
+helix diagnose skills/NAME --trace @trace.json --observations @labels.json --wrong
+helix verify verifier.json --input '{"text":"a"}' --output '{"result":"a"}'
+helix route examples/routing/hierarchy.json --task "clean csv data"
+helix branch init --repo skills
+helix branch commit --repo skills --name "initial skill"
+helix branch create --repo skills --name skill-NAME
+helix branch list --repo skills
+```
+
+JSON arguments can be supplied inline or with `@path/to/file.json`. See the full [CLI reference](docs/CLI_REFERENCE.md).
+
+> `helix branch` is a standalone Git helper. The evolution engine stores runtime copies and Git snapshots in a separate bare `history.git` repository. They are not automatically synchronized.
+
+## Experimental real-provider workflow
+
+The experimental adapter runs five separately prompted roles through an OpenAI-compatible endpoint. Deterministic tests and validation—not model review—decide candidate acceptance.
+
+```bash
+export HELIX_API_KEY='YOUR_KEY'    # Set locally; never commit this value
+export HELIX_MODEL='YOUR_MODEL'
+# Optional: export HELIX_BASE_URL='https://your-provider.example/v1'
+
+helix-live \
+  --skill skills/greeting \
+  --workspace ./helix-workspace \
+  --tasks examples/live/tasks.json \
+  --oracle-tests /absolute/path/to/private-tests \
+  --oracle-image your-local-image:tag \
+  --iterations 1 \
+  --acknowledge-host-code-execution
+```
+
+The oracle image must already exist locally and contain Python and pytest. Oracle tests must live outside the skill directory. The public sample in `examples/live/` documents the expected `/task/input.json` and `/task/output.json` paths; it is not a hidden benchmark.
+
+The API sends task instructions and traces to the selected provider, which may charge for calls or retain data under its own terms. `--max-model-requests` limits requests within a run. `--max-reported-tokens` stops subsequent requests once reported usage reaches the threshold, but cannot prevent an individual call from exceeding it and cannot enforce a cap if the provider omits usage. Metadata-only call events are written to `events.jsonl`; no currency cost is calculated.
+
+**By default, model-generated candidate code and assertions execute outside Docker on the host.** `--worker-image` runs candidate execution and tests in Docker, but that is not a hardened security boundary. Do not use this flow with untrusted input or sensitive resources.
+
