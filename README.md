@@ -236,3 +236,26 @@ The API sends task instructions and traces to the selected provider, which may c
 
 **By default, model-generated candidate code and assertions execute outside Docker on the host.** `--worker-image` runs candidate execution and tests in Docker, but that is not a hardened security boundary. Do not use this flow with untrusted input or sensitive resources.
 
+## Reliability and cross-platform notes
+
+- Subprocesses use UTF-8 explicitly, so Unicode survives Windows pipes as well as Unix consoles.
+- Generated files use UTF-8 with LF newlines for reproducible packages and hashes.
+- Verifier assertions run through the active interpreter (`sys.executable`), not a hard-coded `python3`.
+- Published insight hashes normalize line endings before comparison, avoiding false stale-base failures across platforms.
+- CI runs the suite on Linux and Windows across supported Python versions, plus Ruff and CodeQL.
+- The test suite uses local or in-memory fakes; it does not require Docker, network access, or provider credentials.
+
+## Project status
+
+The Phase 1 substrate and portions of Phases 2–7 exist as prototypes. HELIX does **not** yet deliver the full product vision. In particular, it lacks:
+
+- a hardened isolated runtime and independent oracle service;
+- general autonomous root-cause analysis and patching;
+- isolated and independently verified agent orchestration;
+- fully transactional Git-backed evolution;
+- a final unbiased evaluation set distinct from repeated tuning;
+- automatic ecosystem scheduling and co-evolution;
+- production observability, access control, and cost enforcement.
+
+There is no claim that benchmark, safety, or latency targets have been met. Read the [feature-by-feature status and roadmap](docs/IMPLEMENTATION_STATUS.md) before adopting or extending HELIX.
+
