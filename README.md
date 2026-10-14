@@ -259,3 +259,23 @@ The Phase 1 substrate and portions of Phases 2–7 exist as prototypes. HELIX do
 
 There is no claim that benchmark, safety, or latency targets have been met. Read the [feature-by-feature status and roadmap](docs/IMPLEMENTATION_STATUS.md) before adopting or extending HELIX.
 
+## Contributing
+
+Contributions are welcome, especially failure-path tests, cross-platform fixes, documentation corrections, and isolation improvements. Please read [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). Security issues should follow [SECURITY.md](SECURITY.md), not a public issue.
+
+## License
+
+Released under the [MIT License](LICENSE). © 2026 Adarsh Kushwah.
+
+## Author
+
+**Adarsh Kushwah** — creator and maintainer.
+
+- GitHub: [@DevAnimecx](https://github.com/DevAnimecx)
+- Repository: [github.com/DevAnimecx/HELIX](https://github.com/DevAnimecx/HELIX)
+
+If you use HELIX in research, see [CITATION.cff](CITATION.cff).
+
+## Disclaimer
+
+HELIX is experimental software. Run it only on trusted inputs and non-sensitive systems. Do not rely on it for security-critical or production decisions without independent review, isolation, and testing.
