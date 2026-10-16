@@ -1,0 +1,23 @@
+cff-version: 1.2.0
+message: "If you use HELIX in research, please cite this repository."
+title: "HELIX: Observable, Evidence-Guided Skill Evolution"
+abstract: >-
+  An experimental Python framework for packaging agent skills, tracing their
+  behavior, diagnosing evidence-backed failures, staging candidate revisions,
+  and selecting changes through deterministic tests and held-out validation.
+type: software
+version: 0.1.0
+date-released: 2026-12-06
+license: MIT
+repository-code: "https://github.com/DevAnimecx/HELIX"
+url: "https://github.com/DevAnimecx/HELIX"
+authors:
+  - family-names: Kushwah
+    given-names: Adarsh
+    website: "https://github.com/DevAnimecx"
+keywords:
+  - agent skills
+  - skill evolution
+  - observability
+  - software testing
+  - research prototype
