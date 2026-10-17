@@ -33,3 +33,24 @@ There is no bug bounty or guaranteed response SLA. Reports will be acknowledged 
 - **No strong spending cap.** `--max-reported-tokens` checks reported usage between calls; it cannot prevent a single oversized call or enforce a cap when a provider omits usage.
 - **No production controls.** There is no access control, audit trail, secret vault, multi-tenant isolation, incident-response process, or independent security review.
 
+## Hardening guidance
+
+If you experiment with untrusted code:
+
+1. Use a disposable VM or a dedicated, isolated machine—not your workstation.
+2. Run only inside a separately secured container/VM boundary with no host mounts, no network, and strict resource limits.
+3. Keep hidden oracle tests and credentials outside the skill tree and outside the model context.
+4. Use a dedicated provider key with a hard external budget and minimal permissions.
+5. Treat all generated artifacts, logs, and databases as sensitive.
+6. Review every candidate diff and every test before execution.
+7. Disable Git snapshotting or other persistence if branch contents may contain secrets.
+
+## Scope
+
+In scope: parser validation bypasses, path traversal, unsafe file writes, oracle/test leakage, command injection in HELIX-owned code, credential exposure, and dependency or CI weaknesses.
+
+Out of scope: risks already documented as inherent prototype limitations (for example, running untrusted code on the host by choice), vulnerabilities in Docker or the host kernel, provider-side behavior, and social engineering.
+
+## Disclosure
+
+This policy follows coordinated disclosure. The maintainer will make a reasonable effort to credit reporters who wish to be named. Do not publish exploit details before a fix or mitigation is available.
