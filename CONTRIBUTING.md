@@ -36,3 +36,32 @@ Python 3.12+ and Git are required. CI runs Linux and Windows on Python 3.12, 3.1
 6. Keep changes focused. Never execute untrusted generated code on a contributor's host.
 7. Confirm that generated files remain UTF-8/LF and that new subprocesses handle Unicode on Windows.
 
+## Code style
+
+- Format and lint with Ruff. Configuration lives in `pyproject.toml`.
+- Prefer small, explicit functions and deterministic behavior.
+- Validate data at trust boundaries; do not silently coerce untrusted values.
+- Fail closed when an oracle or execution backend is unavailable.
+- Keep public docs candid about limitations and unverified paths.
+- Add docstrings for non-obvious invariants or security properties.
+
+## Commit messages
+
+Use short imperative subjects, optionally with a conventional prefix:
+
+```text
+fix(core): force UTF-8 for subprocess pipes
+test(workflows): cover cross-platform insight hashes
+docs: document Docker oracle limitations
+chore(ci): add Windows to the test matrix
+```
+
+Keep each commit reviewable. Do not rewrite public history without coordination.
+
+## Reporting issues
+
+Use the issue templates for bugs and feature requests. For security vulnerabilities, follow [SECURITY.md](SECURITY.md) and use GitHub private vulnerability reporting. Do not publish vulnerability details or secrets in a public issue.
+
+## Licensing
+
+By contributing, you agree that your contribution is licensed under the repository's [MIT License](LICENSE). Do not submit code you cannot license under those terms.
