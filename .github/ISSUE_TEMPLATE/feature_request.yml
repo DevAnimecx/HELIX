@@ -1,0 +1,44 @@
+name: Feature request
+description: Suggest a scoped improvement or research direction.
+title: "feat: "
+labels: ["enhancement", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        HELIX is a research prototype. Please keep proposals scoped, testable, and honest about
+        security and evaluation limitations.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What user or research problem would this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe the smallest useful change and its public interface.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+  - type: textarea
+    id: risks
+    attributes:
+      label: Security, evaluation, and compatibility risks
+      description: Does this execute untrusted code, change persistence, add a dependency, or make a claim that needs evidence?
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched existing issues and the roadmap for duplicates.
+          required: true
+        - label: I am not requesting that the project claim unverified safety or benchmark results.
+          required: true
