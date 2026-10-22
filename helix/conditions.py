@@ -71,3 +71,13 @@ def evaluate_condition(spec: dict, data: dict) -> bool | None:
         'lte': lambda: value <= target,
     }
     return comparisons[operator]()
+
+
+def evaluate_activations(
+    conditions: dict[str, dict], data: dict, instruction_ids: set[str]
+) -> dict[str, bool | None]:
+    """Evaluate a condition map after checking every instruction ID exists."""
+
+    if not set(conditions) <= instruction_ids:
+        raise ValueError('Unknown instruction in activation map')
+    return {key: evaluate_condition(spec, data) for key, spec in conditions.items()}
