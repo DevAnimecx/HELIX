@@ -47,3 +47,19 @@ def pareto_front(
         if not dominated:
             result.append(items[index])
     return result
+
+
+def is_plateaued(history: list[dict], window: int, minimum_gain: float = 0.0) -> bool:
+    """Return True when a complete recent window shows no gain above the threshold."""
+
+    if window < 1 or not math.isfinite(minimum_gain) or minimum_gain < 0:
+        raise ValueError('Invalid plateau parameters')
+    if len(history) < window:
+        return False
+    gains = [
+        float(record['best_validation']) - float(record['baseline_validation'])
+        for record in history[-window:]
+    ]
+    if any(not math.isfinite(gain) for gain in gains):
+        raise ValueError('Gains must be finite')
+    return all(gain <= minimum_gain for gain in gains)
