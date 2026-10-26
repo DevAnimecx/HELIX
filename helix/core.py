@@ -115,3 +115,75 @@ def validate_package(path: Path, previous_ids: set[str] | None = None) -> list[I
         if len(prompt_path.read_text(encoding='utf-8')) > 1500:
             raise ValueError(f'{prompt_path} exceeds conservative meta size limit')
     return instructions
+
+
+def create_skill(root: Path, name: str) -> Path:
+    """Create a deterministic echo skill scaffold. It is not task-specific."""
+
+    if not SKILL_NAME.fullmatch(name):
+        raise ValueError('Skill name must be lowercase alphanumeric, hyphen or underscore')
+    path = root / name
+    path.mkdir(parents=True, exist_ok=False)
+    for directory in ('prompts', 'scripts', 'tests', 'coverage', 'meta', '.helix'):
+        (path / directory).mkdir()
+
+    instructions = [
+        ('input contains text', 'return the supplied text', 'result contains the original text'),
+        ('input contains uppercase', 'preserve uppercase characters', 'result preserves case'),
+        (
+            'input contains whitespace',
+            'preserve whitespace characters',
+            'result preserves whitespace',
+        ),
+        ('input is empty', 'return an empty string', 'result is empty'),
+        ('input contains Unicode', 'preserve Unicode characters', 'result preserves Unicode'),
+    ]
+    _write_text(
+        path / 'SKILL.md',
+        '\n\n'.join(
+            f'INSTR-{name}-{number:03d}\nWHEN {when}\nTHE SKILL SHALL {behavior}\nOUTPUT: {output}'
+            for number, (when, behavior, output) in enumerate(instructions, 1)
+        )
+        + '\n',
+    )
+    _write_text(path / 'prompts' / 'system.md', 'Preserve the supplied text.\n')
+    _write_text(path / 'prompts' / 'context.md', 'Input and output use JSON.\n')
+    _write_text(
+        path / 'scripts' / 'run.py',
+        'import json, sys\n'
+        'data = json.load(sys.stdin)\n'
+        'print(json.dumps({"result": data.get("text", "")}, ensure_ascii=False))\n',
+    )
+    _write_text(
+        path / 'tests' / 'test_basic.py',
+        'import json, subprocess, sys\n'
+        'from pathlib import Path\n'
+        '\n'
+        'def test_roundtrip():\n'
+        '    script = Path(__file__).parents[1] / "scripts" / "run.py"\n'
+        '    process = subprocess.run(\n'
+        '        [sys.executable, str(script)],\n'
+        '        input=json.dumps({"text": "Hello"}),\n'
+        '        text=True,\n'
+        '        capture_output=True,\n'
+        '        check=True,\n'
+        '        encoding="utf-8",\n'
+        '    )\n'
+        '    assert json.loads(process.stdout)["result"] == "Hello"\n',
+    )
+    meta_prompts = {
+        'analyzer': 'Identify evidence-backed failure patterns.',
+        'retriever': 'Retrieve relevant past diagnoses.',
+        'allocator': 'Choose a bounded search budget.',
+        'proposer': 'Propose edits tied to evidence.',
+        'evolver': 'Check deterministic gates before accepting edits.',
+    }
+    for meta_name, content in meta_prompts.items():
+        _write_text(path / 'meta' / f'{meta_name}.md', content + '\n')
+    _write_text(path / '.helix' / 'history.json', '[]\n')
+    _write_text(
+        path / '.helix' / 'lineage.json',
+        json.dumps({'parent': None, 'generation': 0}, indent=2) + '\n',
+    )
+    _write_text(path / '.helix' / 'score.json', '{}\n')
+    return path
