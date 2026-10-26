@@ -89,3 +89,29 @@ def parse_skill(path: Path) -> list[Instruction]:
     if len({instruction.id for instruction in instructions}) != len(instructions):
         raise ValueError('Duplicate instruction ID')
     return instructions
+
+
+def validate_package(path: Path, previous_ids: set[str] | None = None) -> list[Instruction]:
+    """Validate instruction blocks, optional conditions, and meta prompt files."""
+
+    instructions = parse_skill(path / 'SKILL.md')
+    if previous_ids and not previous_ids <= {instruction.id for instruction in instructions}:
+        raise ValueError('Existing instruction IDs cannot be deleted')
+
+    conditions_path = path / '.helix' / 'conditions.json'
+    if conditions_path.exists():
+        from .conditions import evaluate_activations
+
+        conditions = json.loads(conditions_path.read_text(encoding='utf-8'))
+        if not isinstance(conditions, dict):
+            raise ValueError('conditions.json must be an object')
+        evaluate_activations(conditions, {}, {instruction.id for instruction in instructions})
+
+    for name in ('analyzer', 'retriever', 'allocator', 'proposer', 'evolver'):
+        prompt_path = path / 'meta' / f'{name}.md'
+        if not prompt_path.is_file():
+            raise ValueError(f'Missing {prompt_path}')
+        # Conservative, explicitly approximate character cap; tokenization varies.
+        if len(prompt_path.read_text(encoding='utf-8')) > 1500:
+            raise ValueError(f'{prompt_path} exceeds conservative meta size limit')
+    return instructions
