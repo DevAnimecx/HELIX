@@ -187,3 +187,49 @@ def create_skill(root: Path, name: str) -> Path:
     )
     _write_text(path / '.helix' / 'score.json', '{}\n')
     return path
+
+
+def execute(path: Path, inputs: dict[str, Any], timeout: int = 30) -> dict[str, Any]:
+    """Execute trusted skill code and return a JSON-safe trace.
+
+    The subprocess is **not** a security boundary. Text I/O is forced to UTF-8
+    so Unicode survives Windows pipes as well as Unix consoles.
+    """
+
+    validate_package(path)
+    started = time.monotonic()
+    try:
+        process = subprocess.run(
+            [sys.executable, str((path / 'scripts' / 'run.py').resolve())],
+            input=json.dumps(inputs),
+            capture_output=True,
+            text=True,
+            encoding='utf-8',
+            errors='replace',
+            timeout=timeout,
+            cwd=str(path.resolve()),
+            env=_subprocess_env(),
+        )
+        try:
+            output = json.loads(process.stdout) if process.returncode == 0 else None
+        except json.JSONDecodeError:
+            output = None
+        return {
+            'input': inputs,
+            'output': output,
+            'stdout': process.stdout,
+            'stderr': process.stderr,
+            'returncode': process.returncode,
+            'elapsed_seconds': round(time.monotonic() - started, 4),
+            'timed_out': False,
+        }
+    except subprocess.TimeoutExpired:
+        return {
+            'input': inputs,
+            'output': None,
+            'stdout': '',
+            'stderr': 'execution timed out',
+            'returncode': None,
+            'elapsed_seconds': round(time.monotonic() - started, 4),
+            'timed_out': True,
+        }
