@@ -233,3 +233,19 @@ def execute(path: Path, inputs: dict[str, Any], timeout: int = 30) -> dict[str, 
             'elapsed_seconds': round(time.monotonic() - started, 4),
             'timed_out': True,
         }
+
+
+def run_tests(path: Path, timeout: int = 30) -> subprocess.CompletedProcess[str]:
+    """Run a skill's pytest suite as the host user and return the process result."""
+
+    validate_package(path)
+    return subprocess.run(
+        [sys.executable, '-m', 'pytest', '-q', str((path / 'tests').resolve())],
+        capture_output=True,
+        text=True,
+        encoding='utf-8',
+        errors='replace',
+        timeout=timeout,
+        cwd=str(path.resolve()),
+        env=_subprocess_env(),
+    )
