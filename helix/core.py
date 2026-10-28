@@ -249,3 +249,47 @@ def run_tests(path: Path, timeout: int = 30) -> subprocess.CompletedProcess[str]
         cwd=str(path.resolve()),
         env=_subprocess_env(),
     )
+
+
+class Branches:
+    """Small Git branch helper rooted at a caller-provided repository."""
+
+    def __init__(self, repo: Path):
+        self.repo = repo.resolve()
+
+    def git(self, *args: str) -> str:
+        return subprocess.run(
+            ['git', '-C', str(self.repo), *args],
+            capture_output=True,
+            text=True,
+            encoding='utf-8',
+            errors='replace',
+            check=True,
+        ).stdout.strip()
+
+    def init(self) -> None:
+        self.repo.mkdir(parents=True, exist_ok=True)
+        if not (self.repo / '.git').exists():
+            self.git('init', '-b', 'main')
+
+    def commit(self, message: str) -> None:
+        self.git('add', '-A')
+        self.git(
+            '-c',
+            'user.name=HELIX',
+            '-c',
+            'user.email=helix@localhost',
+            'commit',
+            '-m',
+            message,
+        )
+
+    def create(self, name: str, parent: str = 'HEAD') -> None:
+        self.git('check-ref-format', '--branch', name)
+        self.git('branch', name, parent)
+
+    def checkout(self, name: str) -> None:
+        self.git('switch', name)
+
+    def list(self) -> list[str]:
+        return self.git('branch', '--format=%(refname:short)').splitlines()
