@@ -84,3 +84,40 @@ class Memory:
 
     def close(self) -> None:
         self.db.close()
+
+
+def propose(
+    instructions: list[Instruction], labels: dict, output_wrong: bool = False
+) -> list[dict]:
+    """Produce evidence-backed revision questions, not automatic patches."""
+
+    output: list[dict] = []
+    for instruction in instructions:
+        item = labels[instruction.id]
+        label = item['label']
+        if label == 'NOT_FOLLOW':
+            question = (
+                'Would compliance change the output? Was missing context or ambiguity responsible?'
+            )
+            action = 'Investigate missing context or rewrite the instruction.'
+        elif label == 'FOLLOW' and output_wrong:
+            question = (
+                'Is this instruction wrong, misleading, or insufficient for the observed failure?'
+            )
+            action = 'Investigate an instruction revision, constraint, or script.'
+        elif label == 'NOT_COVERED':
+            question = 'Is this situation relevant in production, and is activation observable?'
+            action = 'Obtain evidence before adding or marking an instruction optional.'
+        else:
+            continue
+        output.append(
+            {
+                'instruction_id': instruction.id,
+                'label': label,
+                'question': question,
+                'action': action,
+                'evidence': item['evidence'],
+                'status': 'proposed',
+            }
+        )
+    return output
