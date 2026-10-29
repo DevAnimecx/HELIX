@@ -145,3 +145,97 @@ class Verifier:
                 else 'All configured assertions passed.'
             ),
         }
+
+
+def oracle(
+    skill: Path,
+    task_input: dict,
+    oracle_tests: Path,
+    image: str,
+    timeout: int = 120,
+) -> str:
+    """Evaluate in two separate Docker containers and expose only PASS/FAIL.
+
+    The execution container mounts the skill but never the hidden tests. The
+    grader container mounts the hidden tests, JSON input, and output but not
+    the skill. Docker shares the host kernel and daemon; use an isolated
+    service or VM for adversarial workloads.
+    """
+
+    from .worker import DockerWorker
+
+    skill = skill.resolve()
+    tests = oracle_tests.resolve()
+    if not tests.is_dir() or not skill.is_dir():
+        raise ValueError('Skill and oracle test directories must exist')
+    if tests == skill or tests in skill.parents or skill in tests.parents:
+        raise ValueError('Oracle tests must be outside the skill tree')
+    if timeout < 1:
+        raise ValueError('Oracle timeout must be positive')
+    started = time.monotonic()
+    try:
+        trace = DockerWorker(image).execute(skill, task_input, timeout=timeout)
+    except RuntimeError as exc:
+        raise RuntimeError(
+            'Oracle execution infrastructure unavailable; no verdict issued'
+        ) from exc
+    if trace['returncode'] != 0 or trace['output'] is None:
+        return 'FAIL'
+    remaining = timeout - (time.monotonic() - started)
+    if remaining <= 0:
+        raise RuntimeError('Oracle timeout; no verdict issued')
+    with tempfile.TemporaryDirectory(prefix='helix-oracle-') as temp:
+        input_path = Path(temp) / 'input.json'
+        output_path = Path(temp) / 'output.json'
+        input_path.write_text(json.dumps(task_input), encoding='utf-8')
+        output_path.write_text(json.dumps(trace['output']), encoding='utf-8')
+        command = [
+            'docker',
+            'run',
+            '--rm',
+            '--pull=never',
+            '--network=none',
+            '--read-only',
+            '--cap-drop=ALL',
+            '--security-opt=no-new-privileges',
+            '--pids-limit=128',
+            '--memory=512m',
+            '--cpus=1',
+            '--user=65534:65534',
+            '--tmpfs',
+            '/tmp:rw,noexec,nosuid,nodev,size=64m',
+            '-e',
+            'PYTHONDONTWRITEBYTECODE=1',
+            '-v',
+            f'{tests}:/oracle:ro',
+            '-v',
+            f'{input_path}:/task/input.json:ro',
+            '-v',
+            f'{output_path}:/task/output.json:ro',
+            image,
+            'python',
+            '-m',
+            'pytest',
+            '-q',
+            '-p',
+            'no:cacheprovider',
+            '/oracle',
+        ]
+        try:
+            process = subprocess.run(
+                command,
+                capture_output=True,
+                text=True,
+                encoding='utf-8',
+                errors='replace',
+                timeout=remaining,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise RuntimeError(
+                'Oracle infrastructure unavailable or timed out; no verdict issued'
+            ) from exc
+        if process.returncode == 0:
+            return 'PASS'
+        if process.returncode == 1:
+            return 'FAIL'
+        raise RuntimeError('Oracle infrastructure error; no verdict issued')
