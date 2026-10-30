@@ -72,3 +72,84 @@ class DockerWorker:
         if result.returncode in (125, 126, 127):
             raise RuntimeError('Docker worker infrastructure failed')
         return result
+
+    def execute(self, path: Path, inputs: dict, timeout: int = 30) -> dict[str, Any]:
+        """Execute ``scripts/run.py`` and return a trace."""
+
+        started = time.monotonic()
+        process = self._run(['python', '/skill/scripts/run.py'], json.dumps(inputs), timeout, path)
+        try:
+            output = json.loads(process.stdout) if process.returncode == 0 else None
+        except json.JSONDecodeError:
+            output = None
+        return {
+            'input': inputs,
+            'output': output,
+            'stdout': process.stdout,
+            'stderr': process.stderr,
+            'returncode': process.returncode,
+            'elapsed_seconds': round(time.monotonic() - started, 4),
+            'timed_out': False,
+        }
+
+    def tests(self, path: Path, timeout: int = 30) -> subprocess.CompletedProcess[str]:
+        """Run the package's pytest suite inside the container."""
+
+        return self._run(
+            ['python', '-m', 'pytest', '-q', '-p', 'no:cacheprovider', '/skill/tests'],
+            timeout=timeout,
+            mount=path,
+        )
+
+    def assertions(
+        self, assertions: list[dict], inputs: dict, output: Any, timeout: int = 10
+    ) -> dict[str, Any]:
+        """Evaluate trusted assertion expressions inside the container."""
+
+        if not assertions:
+            return {
+                'passed': False,
+                'failed_assertions': [],
+                'diagnostic': 'No assertions configured; result is inconclusive.',
+            }
+        script = (
+            'import json, sys\n'
+            'payload = json.load(sys.stdin)\n'
+            'inputs, output = payload["inputs"], payload["output"]\n'
+            'failed = []\n'
+            'for assertion in payload["assertions"]:\n'
+            '    try:\n'
+            '        exec("assert " + assertion["expression"], '
+            '{"inputs": inputs, "output": output})\n'
+            '    except Exception as exc:\n'
+            '        failed.append({"name": assertion["name"], "error": str(exc)})\n'
+            'print(json.dumps(failed))\n'
+        )
+        process = self._run(
+            ['python', '-c', script],
+            json.dumps({'inputs': inputs, 'output': output, 'assertions': assertions}),
+            timeout,
+        )
+        if process.returncode:
+            return {
+                'passed': False,
+                'failed_assertions': [],
+                'diagnostic': 'Verifier worker failed.',
+            }
+        try:
+            failures = json.loads(process.stdout)
+        except json.JSONDecodeError:
+            return {
+                'passed': False,
+                'failed_assertions': [],
+                'diagnostic': 'Invalid verifier output.',
+            }
+        return {
+            'passed': not failures,
+            'failed_assertions': failures,
+            'diagnostic': (
+                'Review failures and execution trace.'
+                if failures
+                else 'All configured assertions passed.'
+            ),
+        }
