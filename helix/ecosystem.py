@@ -182,3 +182,66 @@ def resolve_environment(
         if key not in allowed or type(value) is not allowed[key]:
             raise ValueError(f'Invalid base parameter: {key}')
     return result
+
+
+def introspect(history: list[dict], instruction_id: str, recent: int = 3) -> dict:
+    """Summarize historical labels for one instruction; do not infer intent."""
+
+    if recent < 1:
+        raise ValueError('recent must be positive')
+    seen: list[str] = []
+    for record in history:
+        item = record.get('coverage', {}).get(instruction_id)
+        if item:
+            seen.append(item['label'])
+    covered = [label for label in seen if label in ('FOLLOW', 'NOT_FOLLOW')]
+    return {
+        'instruction_id': instruction_id,
+        'observations': len(seen),
+        'follow_rate': covered.count('FOLLOW') / len(covered) if covered else None,
+        'recent_labels': seen[-recent:],
+        'recent_not_follow': seen[-recent:].count('NOT_FOLLOW'),
+    }
+
+
+def validate_contract(value: Any, contract: dict) -> list[str]:
+    """Validate a basic JSON-compatible contract subset. No implicit coercion."""
+
+    types = {
+        'object': dict,
+        'array': list,
+        'string': str,
+        'number': (int, float),
+        'integer': int,
+        'boolean': bool,
+        'null': type(None),
+    }
+    errors: list[str] = []
+
+    def visit(obj: Any, spec: dict, path: str) -> None:
+        expected_type = spec.get('type')
+        if expected_type not in types:
+            errors.append(f'{path}: unknown contract type {expected_type}')
+            return
+        if not isinstance(obj, types[expected_type]) or (
+            expected_type in ('number', 'integer') and isinstance(obj, bool)
+        ):
+            errors.append(f'{path}: expected {expected_type}')
+            return
+        if expected_type == 'object':
+            properties = spec.get('properties', {})
+            for key in spec.get('required', []):
+                if key not in obj:
+                    errors.append(f'{path}.{key}: missing')
+            for key, child in properties.items():
+                if key in obj:
+                    visit(obj[key], child, f'{path}.{key}')
+            if spec.get('additionalProperties') is False:
+                for key in obj.keys() - properties.keys():
+                    errors.append(f'{path}.{key}: unexpected')
+        if expected_type == 'array' and 'items' in spec:
+            for index, item in enumerate(obj):
+                visit(item, spec['items'], f'{path}[{index}]')
+
+    visit(value, contract, '$')
+    return errors
