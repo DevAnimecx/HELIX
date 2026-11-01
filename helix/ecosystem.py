@@ -245,3 +245,41 @@ def validate_contract(value: Any, contract: dict) -> list[str]:
 
     visit(value, contract, '$')
     return errors
+
+
+def render_instruction(instruction: Instruction) -> str:
+    """Render one instruction in the canonical block format."""
+
+    lines = [
+        instruction.id,
+        'WHEN ' + instruction.when,
+        'THE SKILL SHALL ' + instruction.behavior,
+    ]
+    lines.extend('CONSTRAINT: ' + constraint for constraint in instruction.constraints)
+    if instruction.output:
+        lines.append('OUTPUT: ' + instruction.output)
+    return '\n'.join(lines)
+
+
+def crossover_instructions(parent_a: Path, parent_b: Path, take_b: set[str]) -> str:
+    """Recombine existing IDs, preserving the union.
+
+    Conflicting IDs are chosen explicitly through ``take_b``. Returns candidate
+    ``SKILL.md`` content only. The caller must stage, validate, test, and
+    evaluate it before acceptance. Scripts and tests are not combined here.
+    """
+
+    a = {instruction.id: instruction for instruction in validate_package(parent_a)}
+    b = {instruction.id: instruction for instruction in validate_package(parent_b)}
+    if not take_b <= set(b):
+        raise ValueError('Selected instruction not found in parent B')
+    ids = sorted(set(a) | set(b))
+    if not 5 <= len(ids) <= 25:
+        raise ValueError('Crossover violates instruction count')
+    selected = [
+        b[instruction_id]
+        if instruction_id in take_b or instruction_id not in a
+        else a[instruction_id]
+        for instruction_id in ids
+    ]
+    return '\n\n'.join(map(render_instruction, selected)) + '\n'
