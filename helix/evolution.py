@@ -130,3 +130,43 @@ class EvalReport:
     failure_patterns: list[str]
     meta_productivity: float
     recommendations: list[str]
+
+
+class Adapter(Protocol):
+    """Model adapter interface.
+
+    The judge receives task, trace, and instructions but never the oracle
+    verdict. Other methods receive only the explicit data supplied by the caller.
+    """
+
+    def observations(self, instructions: list, task: Task, trace: dict) -> dict: ...
+
+    def candidates(
+        self,
+        task: Task,
+        trace: dict,
+        labels: dict,
+        diagnostics: list,
+        package: Path,
+        k: int,
+    ) -> list[Candidate]: ...
+
+    def assertions(self, task: Task, trace: dict, prior: list[dict]) -> list[dict]: ...
+
+    def meta_candidates(self, history: list[dict], package: Path, k: int) -> list[Candidate]: ...
+
+
+class NullAdapter:
+    """Safe no-op adapter; an explicit extension point with no fabricated intelligence."""
+
+    def observations(self, instructions, task, trace):
+        return {}
+
+    def candidates(self, task, trace, labels, diagnostics, package, k):
+        return []
+
+    def assertions(self, task, trace, prior):
+        return []
+
+    def meta_candidates(self, history, package, k):
+        return []
