@@ -241,3 +241,72 @@ class StrategyStore:
 
     def close(self) -> None:
         self.db.close()
+
+
+class Helix:
+    """Local API with explicit adapter and oracle injection.
+
+    The oracle is called as ``oracle(package_path, task)`` and must return
+    ``PASS`` or ``FAIL``. The oracle implementation, not this engine, owns the
+    security boundary. Candidate changes are staged in copied packages and only
+    selected after tests and held-out validation. Those operations are **not** a
+    sandbox.
+    """
+
+    def __init__(
+        self,
+        config: HelixConfig,
+        adapter: Adapter | None = None,
+        oracle: Callable[[Path, Task], str] | None = None,
+    ):
+        self.config = config
+        self.adapter = adapter or NullAdapter()
+        self.oracle = oracle
+        self.root = config.root
+        self.root.mkdir(parents=True, exist_ok=True)
+        self.packages = self.root / 'branches'
+        self.packages.mkdir(exist_ok=True)
+        self.statefile = self.root / 'frontier.json'
+        self.rng = random.Random(config.seed)
+        self.strategies = StrategyStore(self.root / 'strategies.sqlite')
+        self.git = GitStore(self.root / 'history.git') if config.git_history else None
+        self.worker = DockerWorker(config.worker_image) if config.worker_image else None
+        self.branches: dict[str, Branch] = {}
+        if self.statefile.exists():
+            try:
+                items = json.loads(self.statefile.read_text(encoding='utf-8'))
+                if not isinstance(items, list):
+                    raise ValueError('frontier state must be a list')
+                for item in items:
+                    branch = Branch(**item)
+                    self.branches[branch.name] = branch
+            except (json.JSONDecodeError, TypeError, ValueError) as exc:
+                raise ValueError(f'Invalid frontier state: {exc}') from exc
+
+    def _save(self) -> None:
+        temp = self.statefile.with_suffix('.tmp')
+        temp.write_text(
+            json.dumps([asdict(branch) for branch in self.branches.values()], indent=2) + '\n',
+            encoding='utf-8',
+            newline='\n',
+        )
+        os.replace(temp, self.statefile)
+
+    def _branch(self, name: str) -> Branch:
+        if name not in self.branches:
+            raise KeyError(f'Unknown branch: {name}')
+        return self.branches[name]
+
+    def _oracle(self, path: Path, task: Task) -> str:
+        if self.oracle is None:
+            raise RuntimeError('No oracle configured; cannot evaluate or accept candidates')
+        result = self.oracle(path, task)
+        if result not in ('PASS', 'FAIL'):
+            raise RuntimeError('Oracle must return PASS or FAIL')
+        return result
+
+    def _test_gate(self, path: Path) -> None:
+        timeout = min(30, self.config.timeout)
+        result = self.worker.tests(path, timeout) if self.worker else run_tests(path, timeout)
+        if result.returncode:
+            raise ValueError('Skill test gate failed')
