@@ -170,3 +170,74 @@ class NullAdapter:
 
     def meta_candidates(self, history, package, k):
         return []
+
+
+class StrategyStore:
+    """SQLite observations and Beta-smoothed recurring-pattern confidence."""
+
+    def __init__(self, path: Path):
+        self.db = sqlite3.connect(path)
+        self.db.executescript(
+            'CREATE TABLE IF NOT EXISTS observations ('
+            'id INTEGER PRIMARY KEY, '
+            'pattern TEXT NOT NULL, '
+            'skill TEXT NOT NULL, '
+            'outcome INTEGER, '
+            'detail TEXT, '
+            'created REAL NOT NULL);'
+            'CREATE TABLE IF NOT EXISTS strategies ('
+            'pattern TEXT PRIMARY KEY, '
+            'description TEXT NOT NULL, '
+            'confidence REAL NOT NULL, '
+            'active INTEGER NOT NULL, '
+            'observations INTEGER NOT NULL);'
+        )
+        self.db.commit()
+
+    def record(self, pattern: str, skill: str, outcome: bool | None, detail: str) -> None:
+        if not pattern:
+            raise ValueError('Pattern required')
+        self.db.execute(
+            'INSERT INTO observations(pattern,skill,outcome,detail,created) VALUES(?,?,?,?,?)',
+            (pattern, skill, None if outcome is None else int(outcome), detail, time.time()),
+        )
+        rows = self.db.execute(
+            'SELECT outcome FROM observations WHERE pattern=?', (pattern,)
+        ).fetchall()
+        if len(rows) >= 3:
+            known = [row[0] for row in rows if row[0] is not None]
+            # Beta(1,1) posterior, avoiding confidence from untested hypotheses.
+            confidence = (1 + sum(known)) / (2 + len(known))
+            self.db.execute(
+                'INSERT INTO strategies VALUES(?,?,?,?,?) '
+                'ON CONFLICT(pattern) DO UPDATE SET '
+                'confidence=excluded.confidence,active=excluded.active,'
+                'observations=excluded.observations',
+                (
+                    pattern,
+                    f'Recurring observed pattern: {pattern}',
+                    confidence,
+                    int(confidence >= 0.3),
+                    len(rows),
+                ),
+            )
+        self.db.commit()
+
+    def search(self, query: str = '') -> list[dict]:
+        return [
+            dict(
+                zip(
+                    ('pattern', 'description', 'confidence', 'active', 'observations'),
+                    row,
+                    strict=True,
+                )
+            )
+            for row in self.db.execute(
+                'SELECT pattern,description,confidence,active,observations '
+                'FROM strategies WHERE pattern LIKE ? ORDER BY confidence DESC',
+                (f'%{query}%',),
+            )
+        ]
+
+    def close(self) -> None:
+        self.db.close()
