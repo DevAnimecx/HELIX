@@ -310,3 +310,35 @@ class Helix:
         result = self.worker.tests(path, timeout) if self.worker else run_tests(path, timeout)
         if result.returncode:
             raise ValueError('Skill test gate failed')
+
+    def register(self, package: Path, name: str | None = None) -> Branch:
+        """Copy a validated package into the workspace as a root branch."""
+
+        package = Path(package).resolve()
+        if not package.is_dir():
+            raise ValueError('Skill package must be a directory')
+        validate_package(package)
+        name = name or f'{package.name}-root'
+        if (
+            name in self.branches
+            or not name
+            or any(
+                character not in 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_'
+                for character in name
+            )
+        ):
+            raise ValueError('Invalid or duplicate branch name')
+        destination = self.packages / name
+        if destination.exists():
+            raise ValueError('Branch path exists')
+        shutil.copytree(
+            package,
+            destination,
+            ignore=shutil.ignore_patterns('__pycache__', '.pytest_cache', '.git'),
+        )
+        branch = Branch(name, package.name, str(destination))
+        if self.git:
+            self.git.snapshot(name, destination, 'Register skill')
+        self.branches[name] = branch
+        self._save()
+        return branch
