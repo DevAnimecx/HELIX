@@ -342,3 +342,43 @@ class Helix:
         self.branches[name] = branch
         self._save()
         return branch
+
+    async def create_skill(
+        self, task: Task, examples: list[Example], name: str = 'skill'
+    ) -> Branch:
+        """Scaffold a skill and store examples for adapters.
+
+        Examples are not treated as held-out evaluation.
+        """
+
+        with tempfile.TemporaryDirectory(dir=self.root) as temp:
+            path = create_skill(Path(temp), name)
+            (path / '.helix' / 'examples.json').write_text(
+                json.dumps([asdict(example) for example in examples], indent=2),
+                encoding='utf-8',
+                newline='\n',
+            )
+            (path / '.helix' / 'task.json').write_text(
+                json.dumps(asdict(task), indent=2), encoding='utf-8', newline='\n'
+            )
+            return self.register(path)
+
+    def _evaluate(self, path: Path, tasks: list[Task]) -> list[str]:
+        if not tasks:
+            raise ValueError('At least one held-out task is required')
+        return [self._oracle(path, task) for task in tasks]
+
+    @staticmethod
+    def _safe_target(root: Path, relative: str) -> Path:
+        candidate = Path(relative)
+        if (
+            candidate.is_absolute()
+            or '..' in candidate.parts
+            or not candidate.parts
+            or candidate.parts[0] not in {'SKILL.md', 'scripts', 'prompts', 'meta'}
+        ):
+            raise ValueError('Candidate target outside mutable package surface')
+        target = (root / candidate).resolve()
+        if root.resolve() not in target.parents:
+            raise ValueError('Candidate target escapes package')
+        return target
