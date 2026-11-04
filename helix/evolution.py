@@ -382,3 +382,14 @@ class Helix:
         if root.resolve() not in target.parents:
             raise ValueError('Candidate target escapes package')
         return target
+
+    def _apply(self, root: Path, candidate: Candidate, old_ids: set[str]) -> None:
+        if not candidate.evidence_refs or any(
+            not isinstance(item, str) or not item.strip() for item in candidate.evidence_refs
+        ):
+            raise ValueError('Evidence required')
+        target = self._safe_target(root, candidate.target_file)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(candidate.content, encoding='utf-8', newline='\n')
+        validate_package(root, old_ids)
+        self._test_gate(root)
