@@ -393,3 +393,35 @@ class Helix:
         target.write_text(candidate.content, encoding='utf-8', newline='\n')
         validate_package(root, old_ids)
         self._test_gate(root)
+
+    def _spawn(self, parent: Branch, path: Path, candidate: Candidate) -> Branch:
+        name = f'{parent.skill_name}-g{parent.generation + 1}-{uuid.uuid4().hex[:8]}'
+        destination = self.packages / name
+        shutil.copytree(
+            path,
+            destination,
+            ignore=shutil.ignore_patterns('__pycache__', '.pytest_cache'),
+        )
+        branch = Branch(
+            name,
+            parent.skill_name,
+            str(destination),
+            parent.generation + 1,
+            parent.name,
+        )
+        (destination / '.helix' / 'lineage.json').write_text(
+            json.dumps(
+                {
+                    'parent': parent.name,
+                    'generation': branch.generation,
+                    'mutation': asdict(candidate),
+                },
+                indent=2,
+            ),
+            encoding='utf-8',
+            newline='\n',
+        )
+        if self.git:
+            self.git.snapshot(name, destination, f'Generation {branch.generation}', parent.name)
+        self.branches[name] = branch
+        return branch
