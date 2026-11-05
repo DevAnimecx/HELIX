@@ -425,3 +425,19 @@ class Helix:
             self.git.snapshot(name, destination, f'Generation {branch.generation}', parent.name)
         self.branches[name] = branch
         return branch
+
+    async def heal(
+        self, skill_name: str, failure_trace: dict, task: Task | None = None
+    ) -> list[dict]:
+        """Return evidence-backed revision questions for a failed trace."""
+
+        branch = self._branch(skill_name)
+        path = Path(branch.path)
+        instructions = validate_package(path)
+        task = task or Task('', failure_trace.get('input', {}))
+        labels = judge(
+            instructions,
+            failure_trace,
+            self.adapter.observations(instructions, task, failure_trace),
+        )
+        return propose(instructions, labels, output_wrong=True)
