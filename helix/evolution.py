@@ -460,3 +460,238 @@ class Helix:
             branch.productivity,
             ['Supply instrumented observations for coverage statistics.'],
         )
+
+    async def evolve(
+        self,
+        task: Task,
+        iterations: int = 20,
+        *,
+        branch_name: str | None = None,
+        validation_tasks: list[Task] | None = None,
+    ) -> Branch:
+        """Run bounded candidate evolution from a starting branch."""
+
+        if iterations < 1:
+            raise ValueError('iterations must be positive')
+        if not validation_tasks:
+            raise ValueError('Separate held-out validation_tasks are required')
+        if any(
+            validation.instruction == task.instruction and validation.inputs == task.inputs
+            for validation in validation_tasks
+        ):
+            raise ValueError('Training task must differ from validation tasks')
+        active = [branch for branch in self.branches.values() if branch.status == 'active']
+        if not active:
+            raise ValueError('Register a skill first')
+        current = self._branch(branch_name) if branch_name else active[0]
+
+        for _ in range(iterations):
+            path = Path(current.path)
+            instructions = validate_package(path)
+            trace = await asyncio.to_thread(
+                self.worker.execute if self.worker else execute,
+                path,
+                task.inputs,
+                min(task.timeout, self.config.timeout),
+            )
+            labels = judge(
+                instructions,
+                trace,
+                self.adapter.observations(instructions, task, trace),
+            )
+            conditions_path = path / '.helix' / 'conditions.json'
+            if conditions_path.exists():
+                activations = evaluate_activations(
+                    json.loads(conditions_path.read_text(encoding='utf-8')),
+                    {'input': task.inputs, 'output': trace['output']},
+                    {instruction.id for instruction in instructions},
+                )
+                for instruction_id, status in activations.items():
+                    if status is False:
+                        labels[instruction_id] = {
+                            'label': 'NOT_COVERED',
+                            'evidence': 'Declarative activation evaluated false.',
+                        }
+
+            # Optional pathogen checks run before the oracle and require a worker.
+            immune = None
+            if self.config.immune_registry:
+                from .ecosystem import Registry
+                from .workflows import immune_check
+
+                registry = Registry(Path(self.config.immune_registry))
+                try:
+                    immune = immune_check(self, registry, task, trace['output'])
+                finally:
+                    registry.close()
+
+            # Coverage is computed before the oracle and the judge receives no verdict.
+            verdict = self._oracle(path, task)
+            diagnostics = propose(instructions, labels, verdict == 'FAIL')
+            verifier = Verifier(path / '.helix' / 'verifier.json')
+            verification = (
+                self.worker.assertions(verifier.state['assertions'], task.inputs, trace['output'])
+                if self.worker
+                else verifier.check(task.inputs, trace['output'])
+            )
+            if verdict == 'FAIL' and verification['passed']:
+                additions = self.adapter.assertions(
+                    task, trace, copy.deepcopy(verifier.state['assertions'])
+                )
+                if additions:
+                    verifier.escalate(additions)
+
+            baseline_results = self._evaluate(path, validation_tasks)
+            baseline = baseline_results.count('PASS') / len(validation_tasks)
+            current.validation = baseline
+            severity = 'high' if verdict == 'FAIL' else 'low'
+            outcomes = [
+                candidate
+                for record in current.history
+                for candidate in record.get('candidates', [])
+                if 'score' in candidate
+            ]
+            budget = allocate_budget(
+                severity,
+                sum(bool(candidate.get('selected')) for candidate in outcomes),
+                len(outcomes),
+                self.config.K_max,
+            )
+            if hasattr(self.adapter, 'prepare_iteration'):
+                self.adapter.prepare_iteration(
+                    copy.deepcopy(current.history), self.strategies.search()
+                )
+            candidates = self.adapter.candidates(task, trace, labels, diagnostics, path, budget)[
+                :budget
+            ]
+
+            examined: list[dict] = []
+            best: Branch | None = None
+            best_score = baseline
+            for candidate in candidates:
+                try:
+                    available_evidence = {item['evidence'] for item in labels.values()}
+                    available_evidence.update(json.dumps(trace, sort_keys=True).splitlines())
+                    if not candidate.evidence_refs or not all(
+                        ref in available_evidence for ref in candidate.evidence_refs
+                    ):
+                        raise ValueError(
+                            'Candidate evidence must match observed label evidence or the serialized trace'
+                        )
+                    with tempfile.TemporaryDirectory(dir=self.root) as temp:
+                        staged = Path(temp) / 'skill'
+                        shutil.copytree(
+                            path,
+                            staged,
+                            ignore=shutil.ignore_patterns('__pycache__', '.pytest_cache'),
+                        )
+                        self._apply(
+                            staged,
+                            candidate,
+                            {instruction.id for instruction in instructions},
+                        )
+                        score = self._evaluate(staged, validation_tasks).count('PASS') / len(
+                            validation_tasks
+                        )
+                        training = self._oracle(staged, task)
+                        # No acceptance on training regression; strict validation improvement.
+                        accepted = score > best_score and not (
+                            verdict == 'PASS' and training == 'FAIL'
+                        )
+                        examined.append(
+                            {
+                                'target': candidate.target_file,
+                                'score': score,
+                                'training': training,
+                                'selected': accepted,
+                            }
+                        )
+                        if accepted:
+                            if best and best.name in self.branches:
+                                best.status = 'pruned'
+                            best = self._spawn(current, staged, candidate)
+                            best.validation = score
+                            best_score = score
+                except (ValueError, OSError, TimeoutError) as exc:
+                    examined.append(
+                        {
+                            'target': candidate.target_file,
+                            'error': str(exc),
+                            'selected': False,
+                        }
+                    )
+
+            record = {
+                'iteration': len(current.history) + 1,
+                'timestamp': time.time(),
+                'trace': trace,
+                'coverage': labels,
+                'oracle': verdict,
+                'immune': immune,
+                'verifier': verification,
+                'diagnoses': diagnostics,
+                'candidates': examined,
+                'baseline_validation': baseline,
+                'best_validation': best_score,
+                'budget': budget,
+                'meta_pipeline': copy.deepcopy(getattr(self.adapter, 'last_pipeline', {})),
+            }
+            current.history.append(record)
+            for diagnosis in diagnostics:
+                # Unresolved hypotheses are not counted as successes.
+                self.strategies.record(
+                    diagnosis['label'], current.skill_name, None, diagnosis['question']
+                )
+            if best:
+                gain = best_score - baseline
+                best.history = copy.deepcopy(current.history)
+                best.productivity = gain
+                self.strategies.record(
+                    'validated_candidate',
+                    current.skill_name,
+                    True,
+                    'Candidate improved held-out pass rate',
+                )
+                current = best
+            recent = current.history[-self.config.H :]
+            current.productivity = sum(
+                record['best_validation'] - record['baseline_validation'] for record in recent
+            ) / len(recent)
+            self._score_frontier()
+            self._prune_frontier(protect=current.name)
+            await self.prune_plateaued(protect=current.name)
+
+            if len(current.history) % self.config.H == 0 and current.productivity < 0.005:
+                # Same staged candidate/test/validation machinery; no implicit trust in meta edits.
+                for meta in self.adapter.meta_candidates(
+                    copy.deepcopy(current.history[-self.config.H :]),
+                    Path(current.path),
+                    self.config.K_max,
+                )[: self.config.K_max]:
+                    if not meta.target_file.startswith('meta/'):
+                        continue
+                    try:
+                        with tempfile.TemporaryDirectory(dir=self.root) as temp:
+                            staged = Path(temp) / 'skill'
+                            shutil.copytree(current.path, staged)
+                            self._apply(
+                                staged,
+                                meta,
+                                {
+                                    instruction.id
+                                    for instruction in validate_package(Path(current.path))
+                                },
+                            )
+                            score = self._evaluate(staged, validation_tasks).count('PASS') / len(
+                                validation_tasks
+                            )
+                            if score > current.validation:
+                                child = self._spawn(current, staged, meta)
+                                child.validation = score
+                                child.history = copy.deepcopy(current.history)
+                                current = child
+                                break
+                    except (ValueError, OSError, TimeoutError):
+                        pass
+            self._save()
+        return current
