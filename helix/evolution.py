@@ -441,3 +441,22 @@ class Helix:
             self.adapter.observations(instructions, task, failure_trace),
         )
         return propose(instructions, labels, output_wrong=True)
+
+    async def evaluate(self, skill_name: str, tasks: list[Task]) -> EvalReport:
+        """Evaluate a branch on caller-supplied tasks through the oracle."""
+
+        branch = self._branch(skill_name)
+        outcomes = await asyncio.to_thread(self._evaluate, Path(branch.path), tasks)
+        passed = outcomes.count('PASS')
+        branch.validation = passed / len(tasks)
+        self._save()
+        return EvalReport(
+            branch.skill_name,
+            len(tasks),
+            passed,
+            branch.validation,
+            {},
+            [],
+            branch.productivity,
+            ['Supply instrumented observations for coverage statistics.'],
+        )
