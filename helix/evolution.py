@@ -695,3 +695,58 @@ class Helix:
                         pass
             self._save()
         return current
+
+    def _score_frontier(self) -> None:
+        active = [branch for branch in self.branches.values() if branch.status == 'active']
+        sets = {
+            branch.name: {
+                f'{instruction.id}:{instruction.when}:{instruction.behavior}'
+                for instruction in validate_package(Path(branch.path))
+            }
+            for branch in active
+        }
+        for branch in active:
+            distances = []
+            for other in active:
+                if other.name != branch.name:
+                    left, right = sets[branch.name], sets[other.name]
+                    distances.append(
+                        1 - len(left & right) / len(left | right) if left | right else 0
+                    )
+            branch.diversity = min(distances) if distances else 0
+            weights = self.config.weights
+            branch.score = (
+                weights[0] * branch.validation
+                + weights[1] * branch.productivity
+                + weights[2] * branch.diversity
+            ) / sum(weights)
+
+    def _prune_frontier(self, protect: str | None = None) -> None:
+        remaining = [branch for branch in self.branches.values() if branch.status == 'active']
+        active: list[Branch] = []
+        # Non-dominated fronts first; weighted score breaks ties within each front.
+        while remaining:
+            rows = [
+                {
+                    'branch': branch,
+                    'validation': branch.validation,
+                    'productivity': branch.productivity,
+                    'diversity': branch.diversity,
+                }
+                for branch in remaining
+            ]
+            front = sorted(
+                (row['branch'] for row in pareto_front(rows)),
+                key=lambda branch: (-branch.score, branch.name),
+            )
+            active.extend(front)
+            front_names = {branch.name for branch in front}
+            remaining = [branch for branch in remaining if branch.name not in front_names]
+        keep = {branch.name for branch in active[: self.config.frontier_size]}
+        if protect and protect not in keep:
+            if keep:
+                keep.remove(next(branch.name for branch in reversed(active) if branch.name in keep))
+            keep.add(protect)
+        for branch in active:
+            if branch.name not in keep:
+                branch.status = 'pruned'
