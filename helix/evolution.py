@@ -750,3 +750,23 @@ class Helix:
         for branch in active:
             if branch.name not in keep:
                 branch.status = 'pruned'
+
+    async def get_frontier(self) -> list[Branch]:
+        self._score_frontier()
+        return sorted(
+            (branch for branch in self.branches.values() if branch.status == 'active'),
+            key=lambda branch: branch.score,
+            reverse=True,
+        )
+
+    async def get_lineage(self, branch_name: str) -> list[Branch]:
+        result: list[Branch] = []
+        branch: Branch | None = self._branch(branch_name)
+        seen: set[str] = set()
+        while branch:
+            if branch.name in seen:
+                raise ValueError('Cyclic lineage')
+            seen.add(branch.name)
+            result.append(branch)
+            branch = self._branch(branch.parent_branch) if branch.parent_branch else None
+        return list(reversed(result))
