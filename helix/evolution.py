@@ -770,3 +770,108 @@ class Helix:
             result.append(branch)
             branch = self._branch(branch.parent_branch) if branch.parent_branch else None
         return list(reversed(result))
+
+    async def fork(self, branch_name: str) -> Branch:
+        """Create a branch from a retained ancestor; the parent is never modified."""
+
+        parent = self._branch(branch_name)
+        source = Path(parent.path)
+        validate_package(source)
+        self._test_gate(source)
+        candidate = Candidate(
+            'SKILL.md',
+            (source / 'SKILL.md').read_text(encoding='utf-8'),
+            [f'fork:{parent.name}'],
+            'fork from retained ancestor',
+        )
+        child = self._spawn(parent, source, candidate)
+        child.history = copy.deepcopy(parent.history)
+        child.validation = parent.validation
+        child.productivity = parent.productivity
+        self._score_frontier()
+        self._prune_frontier(protect=child.name)
+        self._save()
+        return child
+
+    async def prune_plateaued(
+        self, window: int | None = None, protect: str | None = None
+    ) -> list[str]:
+        """Mark active branches plateaued after a complete no-improvement window."""
+
+        window = window or self.config.H
+        changed: list[str] = []
+        for branch in self.branches.values():
+            if (
+                branch.status == 'active'
+                and branch.name != protect
+                and is_plateaued(branch.history, window)
+            ):
+                branch.status = 'plateaued'
+                changed.append(branch.name)
+        self._save()
+        return changed
+
+    async def prune(self, branch_name: str) -> None:
+        self._branch(branch_name).status = 'pruned'
+        self._save()
+
+    async def merge(self, branch_a: str, branch_b: str) -> Branch:
+        """Merge only matching non-test files and non-conflicting test unions."""
+
+        a, b = self._branch(branch_a), self._branch(branch_b)
+        path_a, path_b = Path(a.path), Path(b.path)
+        if a.skill_name != b.skill_name:
+            raise ValueError('Cannot merge different skills')
+
+        def files(path: Path) -> dict[str, bytes]:
+            return {
+                str(file.relative_to(path)): file.read_bytes()
+                for file in path.rglob('*')
+                if file.is_file()
+                and file.relative_to(path).parts[0] not in ('tests', '.helix', 'coverage')
+                and '__pycache__' not in file.parts
+                and '.pytest_cache' not in file.parts
+            }
+
+        if files(path_a) != files(path_b):
+            raise ValueError('Conflicting skill files; manual merge required')
+        with tempfile.TemporaryDirectory(dir=self.root) as temp:
+            staged = Path(temp) / 'skill'
+            shutil.copytree(path_a, staged)
+            for file in (path_b / 'tests').rglob('*'):
+                if not file.is_file() or '__pycache__' in file.parts:
+                    continue
+                relative = file.relative_to(path_b / 'tests')
+                destination = staged / 'tests' / relative
+                if destination.exists() and destination.read_bytes() != file.read_bytes():
+                    raise ValueError(f'Conflicting test: {relative}')
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(file, destination)
+            self._test_gate(staged)
+            child = self._spawn(
+                a,
+                staged,
+                Candidate(
+                    'SKILL.md',
+                    (staged / 'SKILL.md').read_text(encoding='utf-8'),
+                    [f'merge {a.name} {b.name}'],
+                    'test union',
+                ),
+            )
+            (Path(child.path) / '.helix' / 'merge-parent.json').write_text(
+                json.dumps({'other_parent': b.name}), encoding='utf-8', newline='\n'
+            )
+            a.status = b.status = 'merged'
+            self._save()
+            return child
+
+    def close(self) -> None:
+        """Close the strategy database."""
+
+        self.strategies.close()
+
+    def __enter__(self) -> Helix:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
