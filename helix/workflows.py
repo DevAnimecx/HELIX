@@ -162,3 +162,28 @@ def wake(engine: Helix, staged_branch: str):
     engine._prune_frontier(protect=branch.name)
     engine._save()
     return branch
+
+
+def run_pair(engine: Helix, branch_a: str, branch_b: str, task_input: dict, contract: dict) -> dict:
+    """Run producer then consumer only when producer output meets the contract."""
+
+    a, b = engine._branch(branch_a), engine._branch(branch_b)
+    runner = engine.worker.execute if engine.worker else execute
+    first = runner(Path(a.path), task_input, min(30, engine.config.timeout))
+    if first['returncode'] != 0 or not isinstance(first['output'], dict):
+        return {'passed': False, 'stage': 'producer', 'producer': first}
+    errors = validate_contract(first['output'], contract)
+    if errors:
+        return {
+            'passed': False,
+            'stage': 'contract',
+            'errors': errors,
+            'producer': first,
+        }
+    second = runner(Path(b.path), first['output'], min(30, engine.config.timeout))
+    return {
+        'passed': second['returncode'] == 0 and second['output'] is not None,
+        'stage': 'consumer',
+        'producer': first,
+        'consumer': second,
+    }
