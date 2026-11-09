@@ -122,3 +122,43 @@ def immune_check(engine: Helix, registry: Registry, task: Task, output: Any) -> 
         'matches': [item['id'] for item in matched],
         'result': engine.worker.assertions(assertions, task.inputs, output),
     }
+
+
+async def dream(
+    engine: Helix,
+    branch_name: str,
+    tasks: list[Task],
+    validation_tasks: list[Task],
+    max_tasks: int = 3,
+) -> list[str]:
+    """Replay caller-supplied tasks and stage improved descendants.
+
+    This function does not schedule itself, persist job queues, or infer tasks
+    from historical traces. The caller must provide safe, distinct tasks.
+    """
+
+    if max_tasks < 1:
+        raise ValueError('max_tasks must be positive')
+    current = branch_name
+    staged: list[str] = []
+    for task in tasks[:max_tasks]:
+        child = await engine.evolve(task, 1, branch_name=current, validation_tasks=validation_tasks)
+        if child.name != current:
+            child.status = 'staged'
+            staged.append(child.name)
+            current = child.name
+    engine._save()
+    return staged
+
+
+def wake(engine: Helix, staged_branch: str):
+    """Explicitly activate a staged branch."""
+
+    branch = engine._branch(staged_branch)
+    if branch.status != 'staged':
+        raise ValueError('Branch is not staged')
+    branch.status = 'active'
+    engine._score_frontier()
+    engine._prune_frontier(protect=branch.name)
+    engine._save()
+    return branch
