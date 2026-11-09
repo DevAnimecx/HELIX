@@ -103,3 +103,22 @@ async def crossover(
         engine._prune_frontier(protect=child.name)
         engine._save()
         return {'accepted': True, 'scores': [before_a, before_b, after], 'branch': child.name}
+
+
+def immune_check(engine: Helix, registry: Registry, task: Task, output: Any) -> dict:
+    """Match known pathogens and check them in an explicitly configured worker.
+
+    Assertions may contain arbitrary Python: refuse to run without a worker.
+    The optional Docker worker is not a hardened sandbox.
+    """
+
+    matched = registry.matching({'input': task.inputs, 'output': output})
+    if not matched:
+        return {'matches': [], 'result': None}
+    if engine.worker is None:
+        raise RuntimeError('Immune assertions require a configured worker')
+    assertions = [{'name': item['id'], 'expression': item['test_expression']} for item in matched]
+    return {
+        'matches': [item['id'] for item in matched],
+        'result': engine.worker.assertions(assertions, task.inputs, output),
+    }
