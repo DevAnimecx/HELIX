@@ -187,3 +187,23 @@ def run_pair(engine: Helix, branch_a: str, branch_b: str, task_input: dict, cont
         'producer': first,
         'consumer': second,
     }
+
+
+def run_in_environment(
+    engine: Helix,
+    branch: str,
+    inputs: dict,
+    base: dict,
+    environments: dict,
+    name: str,
+    allowed: dict[str, type],
+) -> dict:
+    """Provide explicit typed parameters under reserved ``_helix_context``."""
+
+    if '_helix_context' in inputs:
+        raise ValueError('Reserved context input')
+    params = resolve_environment(base, environments, name, allowed)
+    payload = copy.deepcopy(inputs)
+    payload['_helix_context'] = {'environment': name, 'parameters': params}
+    runner = engine.worker.execute if engine.worker else execute
+    return runner(Path(engine._branch(branch).path), payload, min(30, engine.config.timeout))
