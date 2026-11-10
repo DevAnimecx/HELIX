@@ -207,3 +207,34 @@ def run_in_environment(
     payload['_helix_context'] = {'environment': name, 'parameters': params}
     runner = engine.worker.execute if engine.worker else execute
     return runner(Path(engine._branch(branch).path), payload, min(30, engine.config.timeout))
+
+
+def adversarial_inputs(inputs: dict, max_cases: int = 12) -> list[dict]:
+    """Generate deterministic, bounded type/boundary perturbations.
+
+    These are candidate inputs, not expected answers. The caller must define a
+    legitimate oracle and run them through the usual gates.
+    """
+
+    if max_cases < 1:
+        raise ValueError('max_cases must be positive')
+    result: list[dict] = []
+    for key, value in sorted(inputs.items()):
+        if isinstance(value, str):
+            alternatives: list[Any] = ['', value.upper(), value + '\u0000']
+        elif isinstance(value, bool):
+            alternatives = [not value]
+        elif isinstance(value, (int, float)):
+            alternatives = [0, -1, value + 1]
+        elif isinstance(value, list):
+            alternatives = [[], value[:1]]
+        else:
+            continue
+        for alternative in alternatives:
+            case = copy.deepcopy(inputs)
+            case[key] = alternative
+            if case != inputs and case not in result:
+                result.append(case)
+            if len(result) >= max_cases:
+                return result
+    return result
