@@ -238,3 +238,26 @@ def adversarial_inputs(inputs: dict, max_cases: int = 12) -> list[dict]:
             if len(result) >= max_cases:
                 return result
     return result
+
+
+def publish_insight(
+    registry: Registry,
+    source_branch: str,
+    candidate: Candidate,
+    base_content: str,
+) -> int:
+    """Publish a candidate for later validation, not an automatic mutation."""
+
+    if not candidate.evidence_refs:
+        raise ValueError('Evidence is required')
+    return registry.publish(
+        source_branch,
+        'candidate',
+        {
+            'target_file': candidate.target_file,
+            'content': candidate.content,
+            'evidence_refs': candidate.evidence_refs,
+            'rationale': candidate.rationale,
+            'base_sha256': _content_digest(base_content),
+        },
+    )
