@@ -261,3 +261,63 @@ def publish_insight(
             'base_sha256': _content_digest(base_content),
         },
     )
+
+
+async def adopt_insight(
+    engine: Helix,
+    registry: Registry,
+    target_branch: str,
+    event_seq: int,
+    validation_tasks: list[Task],
+) -> dict:
+    """Revalidate a published edit against the recipient; reject a stale base."""
+
+    if not validation_tasks:
+        raise ValueError('Validation tasks required')
+    matches = [
+        event
+        for event in registry.events(event_seq - 1, tag='candidate')
+        if event['seq'] == event_seq
+    ]
+    if len(matches) != 1:
+        raise ValueError('Candidate event not found')
+    event = matches[0]
+    data = event['payload']
+    branch = engine._branch(target_branch)
+    path = Path(branch.path)
+    target = engine._safe_target(path, data['target_file'])
+    if not target.is_file() or _file_digest(target) != data['base_sha256']:
+        raise ValueError('Candidate base does not match recipient')
+    candidate = Candidate(
+        data['target_file'],
+        data['content'],
+        data['evidence_refs'],
+        data.get('rationale', ''),
+    )
+    with tempfile.TemporaryDirectory(dir=engine.root) as temp:
+        staged = Path(temp) / 'skill'
+        shutil.copytree(
+            path,
+            staged,
+            ignore=shutil.ignore_patterns('__pycache__', '.pytest_cache'),
+        )
+        engine._apply(
+            staged,
+            candidate,
+            {instruction.id for instruction in validate_package(path)},
+        )
+        before = engine._evaluate(path, validation_tasks).count('PASS') / len(validation_tasks)
+        after = engine._evaluate(staged, validation_tasks).count('PASS') / len(validation_tasks)
+        if after <= before:
+            return {'accepted': False, 'before': before, 'after': after, 'branch': None}
+        child = engine._spawn(branch, staged, candidate)
+        child.validation = after
+        (Path(child.path) / '.helix' / 'insight.json').write_text(
+            json.dumps({'source': event['branch'], 'event_seq': event_seq}),
+            encoding='utf-8',
+            newline='\n',
+        )
+        engine._score_frontier()
+        engine._prune_frontier(protect=child.name)
+        engine._save()
+        return {'accepted': True, 'before': before, 'after': after, 'branch': child.name}
