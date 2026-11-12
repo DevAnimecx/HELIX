@@ -321,3 +321,24 @@ async def adopt_insight(
         engine._prune_frontier(protect=child.name)
         engine._save()
         return {'accepted': True, 'before': before, 'after': after, 'branch': child.name}
+
+
+def output_preference(feedback: list[str], *, opted_in: bool, default: str = 'balanced') -> str:
+    """Select presentation density from explicit, opt-in feedback only.
+
+    Feedback values are ``more_detail``, ``less_detail``, and ``accepted``. No
+    user expertise, demographics, or capabilities are inferred. The caller owns
+    consent, storage, and deletion.
+    """
+
+    if default not in {'concise', 'balanced', 'detailed'}:
+        raise ValueError('Invalid default')
+    if not opted_in:
+        return default
+    if any(item not in {'more_detail', 'less_detail', 'accepted'} for item in feedback):
+        raise ValueError('Unknown feedback')
+    score = sum(
+        1 if item == 'more_detail' else -1 if item == 'less_detail' else 0
+        for item in feedback[-10:]
+    )
+    return 'detailed' if score >= 2 else 'concise' if score <= -2 else default
