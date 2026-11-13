@@ -137,3 +137,80 @@ class OpenAIAdapter:
             json.JSONDecodeError,
         ) as exc:
             raise RuntimeError(f'LLM request failed: {type(exc).__name__}') from exc
+
+    @staticmethod
+    def _task(task: Task) -> dict:
+        # Deliberately omit oracle_test and its path.
+        return {'instruction': task.instruction, 'inputs': task.inputs, 'tags': task.tags}
+
+    def observations(self, instructions, task: Task, trace: dict) -> dict:
+        data = {
+            'task': self._task(task),
+            'instructions': [
+                {
+                    'id': instruction.id,
+                    'when': instruction.when,
+                    'behavior': instruction.behavior,
+                    'constraints': instruction.constraints,
+                    'output': instruction.output,
+                }
+                for instruction in instructions
+            ],
+            'trace': trace,
+        }
+        result = self._call(
+            'Coverage judge: do not infer task correctness. For each instruction report '
+            'FOLLOW, NOT_FOLLOW, or NOT_COVERED with specific evidence. Return '
+            '{"labels": {"instruction_id": {"label": "...", "evidence": "..."}}}.',
+            data,
+        )
+        return result.get('labels', {})
+
+    def candidates(
+        self,
+        task: Task,
+        trace: dict,
+        labels: dict,
+        diagnostics: list,
+        package: Path,
+        k: int,
+    ) -> list[Candidate]:
+        files: dict[str, str] = {}
+        for sub in ('SKILL.md', 'prompts', 'scripts'):
+            path = package / sub
+            paths = [path] if path.is_file() else sorted(path.rglob('*')) if path.exists() else []
+            for file in paths:
+                if (
+                    file.is_file()
+                    and not file.is_symlink()
+                    and file.suffix in ('.md', '.py', '.json')
+                    and file.stat().st_size <= 20000
+                ):
+                    files[file.relative_to(package).as_posix()] = file.read_text(encoding='utf-8')
+        result = self._call(
+            'Proposer: return {"candidates":[{"target_file":"...","content":"entire replacement '
+            'file","evidence_refs":["exact label evidence string"],"rationale":"..."}]}. Produce '
+            'at most K. Only change SKILL.md, prompts, or scripts. Preserve instruction IDs. Every '
+            'evidence reference must exactly equal a supplied coverage evidence value. Do not '
+            'modify tests. If unsupported, return an empty list.',
+            {
+                'task': self._task(task),
+                'trace': trace,
+                'labels': labels,
+                'diagnostics': diagnostics,
+                'files': files,
+                'K': k,
+            },
+        )
+        items = result.get('candidates', [])
+        if not isinstance(items, list):
+            raise ValueError('Invalid candidates response')
+        return [
+            Candidate(
+                item['target_file'],
+                item['content'],
+                item['evidence_refs'],
+                item.get('rationale', ''),
+            )
+            for item in items[:k]
+        ]
