@@ -214,3 +214,36 @@ class OpenAIAdapter:
             )
             for item in items[:k]
         ]
+
+    def assertions(self, task: Task, trace: dict, prior: list[dict]) -> list[dict]:
+        result = self._call(
+            'Verifier: propose additional trusted Python assertion expressions over inputs and '
+            'output. Never access oracle tests. Return {"assertions":[{"name":"unique_name",'
+            '"expression":"..."}]}; return empty array if evidence is insufficient.',
+            {'task': self._task(task), 'output': trace.get('output'), 'prior_assertions': prior},
+        )
+        return result.get('assertions', [])
+
+    def meta_candidates(self, history: list[dict], package: Path, k: int) -> list[Candidate]:
+        # History may contain binary verdicts but never ground-truth test contents.
+        files = {
+            path.name: path.read_text(encoding='utf-8')
+            for path in sorted((package / 'meta').glob('*.md'))
+            if path.is_file() and not path.is_symlink()
+        }
+        result = self._call(
+            'Meta improver: return {"candidates":[{"target_file":"meta/name.md","content":"entire '
+            'file","evidence_refs":["history evidence"],"rationale":"..."}]}; limit K. Return no '
+            'edits if unsupported.',
+            {'history': history, 'files': files, 'K': k},
+        )
+        items = result.get('candidates', [])
+        return [
+            Candidate(
+                item['target_file'],
+                item['content'],
+                item['evidence_refs'],
+                item.get('rationale', ''),
+            )
+            for item in items[:k]
+        ]
