@@ -88,3 +88,16 @@ async def run_demo(root: Path) -> dict:
             }
         finally:
             engine.close()
+
+
+def main() -> None:
+    import argparse
+
+    parser = argparse.ArgumentParser(description='Run the deterministic HELIX demo.')
+    parser.add_argument('--workspace', default='helix-demo-workspace')
+    args = parser.parse_args()
+    print(json.dumps(asyncio.run(run_demo(Path(args.workspace))), indent=2))
+
+
+if __name__ == '__main__':  # pragma: no cover
+    main()
