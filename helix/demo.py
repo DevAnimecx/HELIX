@@ -46,3 +46,45 @@ class DemoAdapter(NullAdapter):
         return (
             [Candidate('scripts/run.py', FIX, evidence, 'Preserve input case')] if evidence else []
         )
+
+
+def demo_oracle(path: Path, task: Task) -> str:
+    """A local, visible oracle used only by the demonstration."""
+
+    trace = execute(path, task.inputs)
+    return 'PASS' if trace['output'] == {'result': task.inputs['text']} else 'FAIL'
+
+
+async def run_demo(root: Path) -> dict:
+    """Run the deterministic integration demonstration in a fresh workspace."""
+
+    root.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as temp:
+        skill = create_skill(Path(temp), 'echo')
+        (skill / 'scripts' / 'run.py').write_text(BUG, encoding='utf-8', newline='\n')
+        engine = Helix(HelixConfig(root=root, H=2), DemoAdapter(), demo_oracle)
+        name = 'echo-root'
+        try:
+            if name in engine.branches:
+                raise ValueError('Demo workspace is not empty; choose a new directory')
+            engine.register(skill, name)
+            training = Task('Preserve text', {'text': 'HeLLo'})
+            held_out = [
+                Task('Preserve text', {'text': 'HELIX'}),
+                Task('Preserve text', {'text': 'World'}),
+            ]
+            before = await engine.evaluate(name, held_out)
+            best = await engine.evolve(training, 1, branch_name=name, validation_tasks=held_out)
+            after = await engine.evaluate(best.name, held_out)
+            lineage = await engine.get_lineage(best.name)
+            return {
+                'before_pass_rate': before.pass_rate,
+                'after_pass_rate': after.pass_rate,
+                'best_branch': best.name,
+                'lineage': [branch.name for branch in lineage],
+                'training_oracle': best.history[-1]['oracle'],
+                'candidate_results': best.history[-1]['candidates'],
+                'note': 'Demonstration oracle is local, visible, and not isolated.',
+            }
+        finally:
+            engine.close()
