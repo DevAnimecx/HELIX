@@ -28,3 +28,106 @@ def _load_tasks(path: Path) -> tuple[Task, list[Task]]:
     training = Task(**data['training'])
     validation = [Task(**item) for item in data['validation']]
     return training, validation
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description='HELIX live local evolution (trusted workloads only)'
+    )
+    parser.add_argument('--skill', type=Path, required=True)
+    parser.add_argument('--workspace', type=Path, required=True)
+    parser.add_argument(
+        '--tasks',
+        type=Path,
+        required=True,
+        help='JSON file with training and validation task objects',
+    )
+    parser.add_argument(
+        '--oracle-tests',
+        type=Path,
+        required=True,
+        help='Directory of private pytest tests, outside the skill',
+    )
+    parser.add_argument('--oracle-image', required=True)
+    parser.add_argument(
+        '--worker-image',
+        help='Optional local Python + pytest image for candidate execution',
+    )
+    parser.add_argument('--iterations', type=int, default=1)
+    parser.add_argument('--max-model-requests', type=int, default=50)
+    parser.add_argument('--max-reported-tokens', type=int, default=100000)
+    parser.add_argument('--acknowledge-host-code-execution', action='store_true')
+    args = parser.parse_args(argv)
+
+    engine: Helix | None = None
+    try:
+        if not args.acknowledge_host_code_execution:
+            raise ValueError(
+                'Use --acknowledge-host-code-execution only for trusted workloads; '
+                'model-written code executes on the host'
+            )
+        if not args.oracle_tests.is_dir() or not list(args.oracle_tests.rglob('test_*.py')):
+            raise ValueError('Oracle test directory must contain test_*.py')
+        tests = args.oracle_tests.resolve()
+        skill = args.skill.resolve()
+        if tests == skill or skill in tests.parents or tests in skill.parents:
+            raise ValueError('Oracle tests must be outside the skill tree')
+        training, validation = _load_tasks(args.tasks)
+        adapter = FiveAgentAdapter(
+            max_requests=args.max_model_requests,
+            max_reported_tokens=args.max_reported_tokens,
+            event_path=args.workspace / 'events.jsonl',
+        )
+
+        def oracle_callback(path: Path, task: Task) -> str:
+            return oracle(
+                path,
+                task.inputs,
+                tests,
+                args.oracle_image,
+                timeout=min(task.timeout, 120),
+            )
+
+        engine = Helix(
+            HelixConfig(root=args.workspace, worker_image=args.worker_image),
+            adapter,
+            oracle_callback,
+        )
+        name = args.skill.name + '-root'
+        branch = engine.branches.get(name) or engine.register(args.skill, name)
+        result = asyncio.run(
+            engine.evolve(
+                training,
+                args.iterations,
+                branch_name=branch.name,
+                validation_tasks=validation,
+            )
+        )
+        print(
+            json.dumps(
+                {
+                    'branch': result.name,
+                    'path': result.path,
+                    'validation': result.validation,
+                    'generation': result.generation,
+                    'model_usage': {
+                        'requests': adapter.requests,
+                        'prompt_tokens': adapter.prompt_tokens,
+                        'completion_tokens': adapter.completion_tokens,
+                        'unreported_calls': adapter.unreported_usage,
+                    },
+                },
+                indent=2,
+            )
+        )
+        return 0
+    except (ValueError, OSError, RuntimeError, json.JSONDecodeError) as exc:
+        print(f'helix-live: {exc}', file=sys.stderr)
+        return 2
+    finally:
+        if engine is not None:
+            engine.close()
+
+
+if __name__ == '__main__':  # pragma: no cover
+    sys.exit(main())
