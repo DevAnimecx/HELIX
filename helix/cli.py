@@ -80,3 +80,96 @@ def build_parser() -> argparse.ArgumentParser:
     branch.add_argument('--parent', default='HEAD')
 
     return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+
+    try:
+        if args.cmd == 'create':
+            print(create_skill(Path(args.root), args.name))
+        elif args.cmd == 'validate':
+            print(
+                json.dumps(
+                    [instruction.id for instruction in validate_package(Path(args.skill))],
+                    indent=2,
+                )
+            )
+        elif args.cmd == 'test':
+            result = run_tests(Path(args.skill))
+            print(result.stdout, end='')
+            print(result.stderr, end='', file=sys.stderr)
+            return result.returncode
+        elif args.cmd == 'run':
+            result = execute(
+                Path(args.skill),
+                _read_json(args.input),
+                timeout=args.timeout,
+            )
+            print(json.dumps(result, indent=2, ensure_ascii=False))
+            return 0 if result['returncode'] == 0 and result['output'] is not None else 1
+        elif args.cmd == 'diagnose':
+            path = Path(args.skill)
+            instructions = validate_package(path)
+            labels = judge(instructions, _read_json(args.trace), _read_json(args.observations))
+            proposals = propose(instructions, labels, args.wrong)
+            memory = Memory(Path(args.memory))
+            try:
+                for item in proposals:
+                    item['memory_id'] = memory.add(
+                        path.name, item['instruction_id'], item['label'], item
+                    )
+                    item['recurrence_alert'] = memory.count_pattern(item['label']) >= 3
+            finally:
+                memory.close()
+            print(json.dumps({'coverage': labels, 'proposals': proposals}, indent=2))
+        elif args.cmd == 'verify':
+            result = Verifier(Path(args.state)).check(
+                _read_json(args.input), _read_json(args.output)
+            )
+            print(json.dumps(result, indent=2))
+            return 0 if result['passed'] else 1
+        elif args.cmd == 'oracle':
+            print(
+                oracle(
+                    Path(args.skill),
+                    _read_json(args.input),
+                    Path(args.tests),
+                    args.image,
+                    timeout=args.timeout,
+                )
+            )
+        elif args.cmd == 'route':
+            from .routing import Hierarchy
+
+            router = Hierarchy.load(Path(args.hierarchy))
+            print(
+                json.dumps(
+                    router.match(args.task) if args.all else router.select(args.task), indent=2
+                )
+            )
+        elif args.cmd == 'branch':
+            branches = Branches(Path(args.repo))
+            if args.action == 'init':
+                branches.init()
+            elif args.action == 'list':
+                print('\n'.join(branches.list()))
+            elif not args.name:
+                raise ValueError('--name required')
+            elif args.action == 'create':
+                branches.create(args.name, args.parent)
+            elif args.action == 'checkout':
+                branches.checkout(args.name)
+            else:
+                branches.commit(args.name)
+        else:  # pragma: no cover - argparse enforces choices
+            parser.error(f'Unknown command: {args.cmd}')
+        return 0
+    except (ValueError, OSError, RuntimeError, json.JSONDecodeError, KeyError) as exc:
+        print(f'helix: {exc}', file=sys.stderr)
+        return 2
+
+
+if __name__ == '__main__':  # pragma: no cover
+    sys.exit(main())
