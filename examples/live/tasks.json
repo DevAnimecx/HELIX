@@ -1,0 +1,7 @@
+{
+  "training": {"instruction": "Return the text unchanged", "inputs": {"text": "HeLLo"}},
+  "validation": [
+    {"instruction": "Return the text unchanged", "inputs": {"text": "HELIX"}},
+    {"instruction": "Return the text unchanged", "inputs": {"text": "World"}}
+  ]
+}
