@@ -1,0 +1,11 @@
+[
+  {
+    "name": "data",
+    "triggers": ["data"],
+    "children": [
+      {"name": "csv", "triggers": ["csv"], "skill": "csv-cleaner"},
+      {"name": "json", "triggers": ["json"], "skill": "json-cleaner"}
+    ]
+  },
+  {"name": "echo", "triggers": ["echo"], "skill": "echo"}
+]
