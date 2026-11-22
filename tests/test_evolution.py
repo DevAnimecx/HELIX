@@ -1,0 +1,110 @@
+import asyncio
+from pathlib import Path
+
+import pytest
+from helix.core import create_skill, parse_skill
+from helix.demo import run_demo
+from helix.evolution import Candidate, Helix, HelixConfig, StrategyStore, Task
+
+
+def test_end_to_end_demo(tmp_path):
+    result = asyncio.run(run_demo(tmp_path / 'demo'))
+    assert result['before_pass_rate'] == 0
+    assert result['after_pass_rate'] == 1
+    assert len(result['lineage']) == 2
+    assert result['training_oracle'] == 'FAIL'
+    with Helix(HelixConfig(root=tmp_path / 'demo')) as engine:
+        assert result['best_branch'] in engine.branches
+
+
+def test_candidate_gate_and_empty_evidence(tmp_path):
+    package = create_skill(tmp_path, 'sample')
+    with Helix(HelixConfig(root=tmp_path / 'state')) as engine:
+        ids = {instruction.id for instruction in parse_skill(package / 'SKILL.md')}
+        with pytest.raises(ValueError):
+            engine._apply(package, Candidate('scripts/run.py', 'broken', []), ids)
+        with pytest.raises(ValueError):
+            engine._apply(package, Candidate('../escape', 'x', ['trace']), ids)
+        with pytest.raises(ValueError):
+            engine._apply(
+                package,
+                Candidate('scripts/run.py', 'raise RuntimeError()', ['trace']),
+                ids,
+            )
+
+
+def test_requires_oracle_and_validation(tmp_path):
+    package = create_skill(tmp_path, 'sample')
+    with Helix(HelixConfig(root=tmp_path / 'state')) as engine:
+        branch = engine.register(package)
+        with pytest.raises(ValueError):
+            asyncio.run(engine.evolve(Task('x', {}), branch_name=branch.name))
+        with pytest.raises(RuntimeError):
+            asyncio.run(engine.evaluate(branch.name, [Task('x', {})]))
+
+
+def test_strategy_persistence_and_archival(tmp_path):
+    path = tmp_path / 'strat.db'
+    store = StrategyStore(path)
+    for _ in range(3):
+        store.record('missing', 'demo', False, 'failed')
+    result = store.search('missing')[0]
+    assert not result['active'] and result['confidence'] < 0.3
+    store.close()
+
+    store = StrategyStore(path)
+    assert len(store.search()) == 1
+    store.close()
+
+
+def test_merge_and_prune(tmp_path):
+    package = create_skill(tmp_path, 'sample')
+    with Helix(HelixConfig(root=tmp_path / 'state')) as engine:
+        engine.register(package, 'a')
+        branch_b = engine.register(package, 'b')
+        (Path(branch_b.path) / 'tests' / 'test_extra.py').write_text(
+            'def test_true(): assert True\n', encoding='utf-8'
+        )
+        child = asyncio.run(engine.merge('a', 'b'))
+        assert (Path(child.path) / 'tests' / 'test_extra.py').exists()
+        assert engine.branches['a'].status == 'merged'
+        asyncio.run(engine.prune(child.name))
+        assert engine.branches[child.name].status == 'pruned'
+
+
+def test_fork_and_plateau(tmp_path):
+    package = create_skill(tmp_path, 'sample')
+    with Helix(HelixConfig(root=tmp_path / 'state', H=2)) as engine:
+        root = engine.register(package)
+        root.history = [{'baseline_validation': 0.5, 'best_validation': 0.5}] * 2
+        child = asyncio.run(engine.fork(root.name))
+        assert child.parent_branch == root.name
+        assert len(asyncio.run(engine.get_lineage(child.name))) == 2
+        pruned = asyncio.run(engine.prune_plateaued(protect=child.name))
+        assert root.name in pruned
+        assert engine.branches[root.name].status == 'plateaued'
+        assert child.status == 'active'
+
+
+def test_equal_training_validation_rejected(tmp_path):
+    package = create_skill(tmp_path, 'sample')
+    with Helix(HelixConfig(root=tmp_path / 'state')) as engine:
+        branch = engine.register(package)
+        with pytest.raises(ValueError):
+            asyncio.run(
+                engine.evolve(
+                    Task('same', {'text': 'x'}),
+                    branch_name=branch.name,
+                    validation_tasks=[Task('same', {'text': 'x'})],
+                )
+            )
+
+
+def test_git_backed_lineage(tmp_path):
+    package = create_skill(tmp_path, 'sample')
+    with Helix(HelixConfig(root=tmp_path / 'state')) as engine:
+        root = engine.register(package)
+        child = asyncio.run(engine.fork(root.name))
+        assert engine.git is not None
+        assert engine.git.commit(root.name) in engine.git.parents(child.name)
+        assert 'INSTR-sample-001' in engine.git.show(child.name, 'SKILL.md')
