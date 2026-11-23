@@ -108,3 +108,44 @@ def test_git_backed_lineage(tmp_path):
         assert engine.git is not None
         assert engine.git.commit(root.name) in engine.git.parents(child.name)
         assert 'INSTR-sample-001' in engine.git.show(child.name, 'SKILL.md')
+
+
+def test_config_validation(tmp_path):
+    with pytest.raises(ValueError):
+        HelixConfig(root=tmp_path, frontier_size=0)
+    with pytest.raises(ValueError):
+        HelixConfig(root=tmp_path, weights=(1, -1, 0))
+    with pytest.raises(ValueError):
+        HelixConfig(root=tmp_path, weights=(0, 0, 0))
+    with pytest.raises(ValueError):
+        HelixConfig(root=tmp_path, worker_image='   ')
+
+
+def test_invalid_frontier_state_is_rejected(tmp_path):
+    root = tmp_path / 'state'
+    root.mkdir()
+    (root / 'frontier.json').write_text('{}', encoding='utf-8')
+    with pytest.raises(ValueError):
+        Helix(HelixConfig(root=root))
+
+
+def test_register_rejects_duplicate_and_bad_names(tmp_path):
+    package = create_skill(tmp_path, 'sample')
+    with Helix(HelixConfig(root=tmp_path / 'state')) as engine:
+        engine.register(package, 'valid-name')
+        with pytest.raises(ValueError):
+            engine.register(package, 'valid-name')
+        with pytest.raises(ValueError):
+            engine.register(package, 'bad name')
+
+
+def test_safe_target_boundaries(tmp_path):
+    with pytest.raises(ValueError):
+        Helix._safe_target(tmp_path, '../escape')
+    with pytest.raises(ValueError):
+        Helix._safe_target(tmp_path, 'tests/test_basic.py')
+    assert Helix._safe_target(tmp_path, 'SKILL.md') == (tmp_path / 'SKILL.md').resolve()
+    assert (
+        Helix._safe_target(tmp_path, 'scripts/run.py')
+        == (tmp_path / 'scripts' / 'run.py').resolve()
+    )
