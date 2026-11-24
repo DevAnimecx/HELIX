@@ -100,3 +100,38 @@ def test_verifier_without_assertions_is_inconclusive(tmp_path):
     result = Verifier(tmp_path / 'v.json').check({}, {})
     assert not result['passed']
     assert 'inconclusive' in result['diagnostic']
+
+
+def test_git_branches(tmp_path):
+    branches = Branches(tmp_path)
+    branches.init()
+    (tmp_path / 'file').write_text('a', encoding='utf-8')
+    branches.commit('initial')
+    branches.create('skill-demo')
+    assert 'skill-demo' in branches.list()
+    branches.checkout('skill-demo')
+
+
+def test_oracle_fails_closed_without_docker(monkeypatch, tmp_path):
+    import helix.verifier as module
+
+    def unavailable(*args, **kwargs):
+        raise FileNotFoundError()
+
+    monkeypatch.setattr(module.subprocess, 'run', unavailable)
+    skill = tmp_path / 'skill'
+    skill.mkdir()
+    tests = tmp_path / 'private'
+    tests.mkdir()
+    with pytest.raises(RuntimeError):
+        oracle(skill, {}, tests, 'trusted-image')
+
+
+def test_execute_timeout_is_reported(tmp_path):
+    package = create_skill(tmp_path, 'slow')
+    (package / 'scripts' / 'run.py').write_text(
+        'import time\nwhile True: time.sleep(1)\n', encoding='utf-8'
+    )
+    trace = execute(package, {}, timeout=1)
+    assert trace['timed_out'] is True
+    assert trace['returncode'] is None
