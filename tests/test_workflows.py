@@ -75,3 +75,98 @@ def test_dream_stages_then_wakes(tmp_path):
         names = asyncio.run(dream(engine, branch.name, [trained], held_out))
         assert len(names) == 1 and engine.branches[names[0]].status == 'staged'
         assert wake(engine, names[0]).status == 'active'
+
+
+def test_share_insight_with_gates_and_preferences(tmp_path):
+    package = create_skill(tmp_path, 'echo')
+    # Deliberately use platform-default newlines to cover the normalized hash path.
+    (package / 'scripts' / 'run.py').write_text(BUG, encoding='utf-8')
+    with Helix(HelixConfig(root=tmp_path / 'work'), oracle=demo_oracle) as engine:
+        branch = engine.register(package, 'a')
+        with Registry(tmp_path / 'events.sqlite') as registry:
+            sequence = publish_insight(
+                registry,
+                'other',
+                Candidate('scripts/run.py', FIX, ['observed failure']),
+                BUG,
+            )
+            result = asyncio.run(
+                adopt_insight(
+                    engine,
+                    registry,
+                    branch.name,
+                    sequence,
+                    [Task('Preserve', {'text': 'WORLD'})],
+                )
+            )
+        assert result['accepted'] and result['after'] == 1
+        assert output_preference(['more_detail', 'more_detail'], opted_in=True) == 'detailed'
+        assert output_preference(['more_detail', 'more_detail'], opted_in=False) == 'balanced'
+        assert output_preference(['less_detail', 'less_detail'], opted_in=True) == 'concise'
+        with pytest.raises(ValueError):
+            output_preference(['unknown'], opted_in=True)
+
+
+def test_stale_insight_is_rejected(tmp_path):
+    package = create_skill(tmp_path, 'echo')
+    (package / 'scripts' / 'run.py').write_text(BUG, encoding='utf-8', newline='\n')
+    with Helix(HelixConfig(root=tmp_path / 'work'), oracle=demo_oracle) as engine:
+        branch = engine.register(package, 'a')
+        with Registry(tmp_path / 'events.sqlite') as registry:
+            sequence = publish_insight(
+                registry,
+                'other',
+                Candidate('scripts/run.py', FIX, ['observed failure']),
+                BUG,
+            )
+            (package / 'scripts' / 'run.py').write_text('changed', encoding='utf-8')
+            engine._branch(branch.name).path = str(package)
+            with pytest.raises(ValueError):
+                asyncio.run(
+                    adopt_insight(
+                        engine,
+                        registry,
+                        branch.name,
+                        sequence,
+                        [Task('Preserve', {'text': 'WORLD'})],
+                    )
+                )
+
+
+def test_immune_precedes_oracle_in_engine(tmp_path):
+    package = create_skill(tmp_path, 'echo')
+    events = []
+    with Registry(tmp_path / 'pathogens.sqlite') as registry:
+        registry.add_pathogen('x', {'input.text': 'ABC'}, 'True', 'observed')
+    engine = Helix(
+        HelixConfig(
+            root=tmp_path / 'work',
+            immune_registry=str(tmp_path / 'pathogens.sqlite'),
+        ),
+        oracle=lambda path, task: events.append('oracle') or 'PASS',
+    )
+    try:
+        engine.register(package)
+
+        class Worker:
+            def execute(self, path, inputs, timeout):
+                from helix.core import execute
+
+                return execute(path, inputs, timeout)
+
+            def assertions(self, assertions, inputs, output):
+                events.append('immune')
+                return {'passed': True}
+
+        engine.worker = Worker()
+        child = asyncio.run(
+            engine.evolve(
+                Task('x', {'text': 'ABC'}),
+                1,
+                validation_tasks=[Task('x', {'text': 'def'})],
+            )
+        )
+        assert events[0:2] == ['immune', 'oracle']
+        assert len(child.history[-1]['immune']['matches']) == 1
+    finally:
+        engine.close()
