@@ -75,3 +75,58 @@ def test_route_cli(tmp_path, capsys):
     )
     assert main(['route', str(hierarchy), '--task', 'please echo']) == 0
     assert '"skill": "echo"' in capsys.readouterr().out
+
+
+def test_branch_cli(tmp_path):
+    repo = tmp_path / 'repo'
+    assert main(['branch', 'init', '--repo', str(repo)]) == 0
+    (repo / 'file.txt').write_text('content', encoding='utf-8')
+    assert main(['branch', 'commit', '--repo', str(repo), '--name', 'initial']) == 0
+    assert main(['branch', 'create', '--repo', str(repo), '--name', 'experiment']) == 0
+    assert main(['branch', 'list', '--repo', str(repo)]) == 0
+
+
+def test_main_accepts_explicit_argv(monkeypatch):
+    monkeypatch.setattr(sys, 'argv', ['helix', '--version'])
+    with pytest.raises(SystemExit):
+        main(['--version'])
+
+
+def test_verify_cli(tmp_path, capsys):
+    from helix.verifier import Verifier
+
+    state = tmp_path / 'verifier.json'
+    verifier = Verifier(state)
+    verifier.add('same', 'output["result"] == inputs["text"]')
+    assert (
+        main(
+            [
+                'verify',
+                str(state),
+                '--input',
+                '{"text":"a"}',
+                '--output',
+                '{"result":"b"}',
+            ]
+        )
+        == 1
+    )
+    assert 'failed_assertions' in capsys.readouterr().out
+    assert (
+        main(
+            [
+                'verify',
+                str(state),
+                '--input',
+                '{"text":"a"}',
+                '--output',
+                '{"result":"a"}',
+            ]
+        )
+        == 0
+    )
+
+
+def test_package_path_is_not_shadowed(tmp_path):
+    package = create_skill(tmp_path, 'demo')
+    assert Path(package).name == 'demo'
