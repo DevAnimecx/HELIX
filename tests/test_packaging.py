@@ -37,3 +37,15 @@ def test_ci_matrix_covers_windows_and_supported_versions():
     assert "'3.14'" in workflow
     assert 'ruff check' in workflow
     assert 'ruff format --check' in workflow
+
+
+def test_gitattributes_normalizes_text_to_lf():
+    attributes = (ROOT / '.gitattributes').read_text(encoding='utf-8')
+    assert '* text=auto eol=lf' in attributes
+
+
+def test_version_matches_package():
+    import helix
+
+    project = tomllib.loads((ROOT / 'pyproject.toml').read_text(encoding='utf-8'))['project']
+    assert helix.__version__ == project['version']
