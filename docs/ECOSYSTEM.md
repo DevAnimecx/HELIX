@@ -1,0 +1,19 @@
+# Ecosystem workflows
+
+These are explicit, local Python workflows. They do not establish isolation, schedule themselves, or prove that improvements generalize. Unless a worker is configured, skill code runs on the host. The optional Docker worker is not a hardened security boundary. Use trusted workloads only and read [SECURITY.md](../SECURITY.md).
+
+```python
+from helix.workflows import (
+    crossover, immune_check, dream, wake, run_pair, run_in_environment,
+    adversarial_inputs, publish_insight, adopt_insight, output_preference,
+)
+```
+
+## Crossover
+
+`await crossover(engine, branch_a, branch_b, take_b, validation_tasks)` combines selected instruction IDs from parent B with parent A, preserves the union of IDs, unions non-conflicting test files, runs the test gate, and evaluates the result against both parents. It creates a child only if the candidate strictly beats both parent scores. Scripts are inherited from A; the caller chooses the instructions. This is not autonomous genetic search, and the reused validation set is not an independent final benchmark.
+
+## Pathogen checks
+
+`Registry.add_pathogen(tag, conditions, test_expression, evidence)` stores a signature and Python assertion expression. `immune_check(engine, registry, task, output)` runs matching assertions through the configured worker and refuses to execute them without a worker. To check before each training oracle call, set `HelixConfig(immune_registry='/path/to/registry.sqlite', worker_image='your-image')`. Matching uses exact values, not semantic pattern discovery; the check is informational and does not automatically repair or block a candidate. Registry contents and assertions must still be trusted. Docker worker behavior has not been tested against a live daemon here.
+
