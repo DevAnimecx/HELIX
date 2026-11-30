@@ -51,3 +51,27 @@ This document describes the implemented local prototype and its trust boundaries
 
 The same reused validation tasks influence selection, so they are a tuning set, not a final unbiased test set. The current loop is largely sequential; `parallel_workers` is configuration only. The experimental five-role adapter runs the five model calls sequentially in the same process; it is not an isolated or independently verified agent system. Current meta-candidate acceptance uses immediate task validation rather than measured future improver performance.
 
+## State and lineage
+
+- `branches/<name>/`: copied package for each local branch.
+- `frontier.json`: serialized branch state, histories, scores and parent links.
+- `history.git`: bare Git repository of package snapshots and branch refs, enabled by default.
+- `strategies.sqlite`: strategy observations and confidence records.
+- Package `.helix/`: scaffold metadata, optional verifier state and lineage.
+- Optional user-specified SQLite files: diagnostic memory and registry events.
+
+`Helix.fork` copies a retained ancestor into a new branch after testing. `GitStore` creates a bare Git repository containing one commit and ref at branch creation, linked to the parent commit. Runtime state remains in copied directories and JSON; later history changes and merge parents are not guaranteed to be recorded as commits, and refs/JSON are not atomic. Explicit hierarchical routing and a CLI are in `routing.py`; this router is not yet wired into execution. The separate `Branches` helper manages ordinary Git branches. The merge operation only handles matching non-test files and non-conflicting test unions. Do not assume atomic crash recovery, concurrent writers, distributed locking, or archival retention guarantees.
+
+## Isolation and security boundary
+
+The local Python process has access to the workspace and to any configured credentials. Skill scripts, unit tests and verifier assertions execute as the current host user by default. `HelixConfig(worker_image=...)` optionally runs these in separate network-disabled Docker containers, but this has not been verified on a real Docker daemon in this environment and is not a hardened isolation boundary. Candidate tests can access or modify host resources. The Docker oracle first executes the skill in a network-disabled container without access to the hidden tests, then runs the hidden tests in a separate container that receives JSON input and output but not the skill. This does not protect the rest of the pipeline, and Docker is not a strong boundary against hostile code. Oracle callbacks share the process by default. No separate oracle service, secret vault, VM boundary, or prompt-injection defense is guaranteed.
+
+The model adapter excludes `Task.oracle_test` from its task payload. This is a useful interface restriction, not an enforceable information-flow guarantee: traces, histories, skills or user-supplied inputs may themselves contain sensitive data. Review payloads and data retention with your provider. See [SECURITY.md](../SECURITY.md).
+
+## Ecosystem utilities
+
+The `Registry` is an SQLite-backed signature store and cursor-based event log; opt-in pre-oracle immune checks and explicitly gated insight adoption are available. It does not automatically broadcast changes to running workers. `crossover_instructions` emits instruction text and needs independent staging and tests. `resolve_environment` applies typed overrides but is not wired into execution. `introspect` summarizes past labels. `validate_contract` supports a small JSON-like type subset; `run_pair` executes a producer and consumer around it, but is not a full JSON Schema implementation or a paired co-evolution engine. See [ecosystem workflows](ECOSYSTEM.md).
+
+## Future direction
+
+A complete implementation needs isolated execution and oracle services, agent role boundaries, robust provider integrations and budgets, stable task schemas, Git-backed lineage, protected baseline and test invariants, true independent final evaluation, reliable concurrency, complete meta-skill evaluation, routing, and production observability. See [Implementation status](IMPLEMENTATION_STATUS.md).
