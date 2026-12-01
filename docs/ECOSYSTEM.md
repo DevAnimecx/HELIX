@@ -27,3 +27,14 @@ from helix.workflows import (
 
 `run_in_environment(engine, branch, inputs, base, environments, name, allowed)` injects typed parameters under `_helix_context` in the JSON input. The skill must explicitly read those parameters. It does not change an EARS instruction or automatically integrate context into `Helix.evolve`.
 
+## Adversarial input suggestions
+
+`adversarial_inputs(inputs, max_cases=12)` produces bounded deterministic mutations of strings, numbers and lists. It supplies **no expected answers**, coverage targeting, or automatic execution; users must define a legitimate oracle and run the resulting tasks through the usual gates. Generated inputs may be invalid for a task.
+
+## Sharing candidate insights
+
+`publish_insight(registry, source_branch, candidate, base_content)` stores a candidate event and a hash of the expected base file. `await adopt_insight(engine, registry, target_branch, event_seq, validation_tasks)` rejects a mismatched base, runs deterministic validation and skill tests, and requires validation improvement before making a new child. Evidence strings are not independently authenticated. Adoption is explicit, not a real-time subscription; registry contents can contain sensitive code and should be protected.
+
+## Ancestor exploration and presentation preferences
+
+`await engine.fork(name)` creates a tested child of a retained ancestor, leaving exploration and comparison to the caller. `output_preference(feedback, opted_in=True)` returns a presentation-density suggestion from explicit recent feedback; it infers no user expertise, stores nothing, and does not automatically alter output. Consent and deletion of any stored feedback are the caller's responsibility.
