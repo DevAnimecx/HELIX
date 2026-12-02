@@ -31,3 +31,29 @@
 | Lineage | Partial | Branch creation has Git commits and refs plus JSON parent/generation; updates, merges, and runtime history are not fully audited |
 | Observability / cost | Partial | JSON history and model request/token-event counters; no dashboard, hard spending cap, or complete token accounting |
 
+## Extended features
+
+| Feature | Status | Current boundary |
+|---|---|---|
+| Crossover | Partial | Explicit instruction crossover, test union and comparison to both parents; no script crossover or automatic search |
+| Immune system | Partial | Optional pre-oracle signature matching and worker assertion checks; informational only, no semantic discovery or hardened sandbox |
+| Dreaming | Partial | Caller-driven task replay with staged children and explicit wake; no scheduler, parallel replay, or isolated job transaction |
+| Symbiosis | Partial | Producer/consumer execution with contract validation; no automatic paired evolution |
+| Introspection | Partial | Historical label statistics only, not runtime self-correction |
+| Epigenetics | Partial | Opt-in execution with typed context input; skills must consume it; not integrated into the evolution loop |
+| Adversarial stress | Partial | Bounded deterministic input mutations; no coverage-targeted generator, automatic evaluation, or scheduler |
+| Telepathy | Partial | Explicit publication and recipient-side base-hash/test/validation gates; no automatic live subscription |
+| Time travel | Partial | API forks a retained branch with lineage and test gate; exploration/search is caller-driven |
+| User adaptation | Partial | Opt-in explicit feedback produces a density suggestion; no automatic output adaptation or behavioral profiling |
+
+## Suggested milestones
+
+1. **Safety foundation:** move all generated code and tests into isolated disposable workers; separate oracle service and private data; add resource and network controls.
+2. **Correctness and contracts:** machine-checkable activation schema, protected baseline, mutation invariants, deterministic result schemas, durable state and crash recovery.
+3. **Real agents:** production provider adapters, structured outputs, budgets, bounded retries, traceable five-agent roles, and automated RCA outcome checks.
+4. **Evaluation:** held-out final test set distinct from repeated tuning, reproducible benchmarks, paired comparisons, failure analysis and cost reporting.
+5. **Evolution:** Git-backed lineage, proper Pareto/frontier lifecycle, future-productivity meta evaluation, safe rollback, concurrency and scheduling.
+6. **Ecosystem:** connect signature retrieval, crossover, contracts, events, adversarial tasks and offline consolidation through the same isolated gates.
+7. **Production operations:** access control, audit logs, metrics, secrets management, incident response, releases and independent security review.
+
+The targets and novelty claims in the original vision remain hypotheses until measured and independently validated.
