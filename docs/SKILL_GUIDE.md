@@ -154,3 +154,67 @@ The command returns coverage labels and revision questions, and persists propose
 
 Coverage labels are `FOLLOW`, `NOT_FOLLOW`, and `NOT_COVERED`. The coverage adapter's interface does not accept an oracle verdict. This API separation is not a hardened process or data-isolation boundary.
 
+## 6. Use the assertion verifier
+
+In trusted Python code:
+
+```python
+from pathlib import Path
+from helix.verifier import Verifier
+
+v = Verifier(Path("verifier.json"))
+v.add("same_text", 'output["result"] == inputs["text"]')
+print(v.check({"text": "Hello"}, {"result": "Hello"}))
+v.escalate([
+    {"name": "result_is_string", "expression": 'isinstance(output["result"], str)'}
+])
+```
+
+Assertions are stored as Python expressions and executed in a host subprocess. Only use expressions you trust. Escalation requires new names and increases the number of assertions; the framework does not prove that the new checks are harder or independently generated. No assertions means an inconclusive result rather than a pass.
+
+## 7. Track versions
+
+The CLI includes standalone Git helpers:
+
+```bash
+helix branch init --repo skills
+helix branch commit --repo skills --name 'initial greeting skill'
+helix branch create --repo skills --name greeting-experiment
+helix branch list --repo skills
+```
+
+If `skills` is already a Git repository, use your normal Git workflow instead. `helix branch` manages Git branches; `Helix.evolve` currently uses a separate directory-copy and JSON-lineage mechanism. They are not automatically synchronized.
+
+## 8. Integrate with the evolution API
+
+The local API requires **your own adapter and oracle callback**. It does not create a general-purpose agent automatically:
+
+```python
+from pathlib import Path
+from helix import Helix, HelixConfig, Task
+
+# Implement the Adapter protocol in helix.evolution first.
+# Supply an oracle callback that returns only "PASS" or "FAIL".
+h = Helix(HelixConfig(root=Path("workspace")), adapter=my_adapter, oracle=my_oracle)
+branch = h.register(Path("skills/greeting"))
+training = Task("Return the text unchanged", {"text": "HeLLo"})
+validation = [Task("Return the text unchanged", {"text": "HELIX"})]
+best = await h.evolve(training, iterations=1, branch_name=branch.name,
+                      validation_tasks=validation)
+print(best.name, best.path)
+h.strategies.close()
+```
+
+This is a code fragment for an async function; `my_adapter` and `my_oracle` are placeholders you must implement. Look at `helix/demo.py` for a complete deterministic example and `helix/openai_adapter.py` for the experimental real-provider adapter. The engine requires separate validation task objects, but does not establish that they are semantically independent, private, or representative. Repeated use of validation data can overfit it.
+
+## 9. Checklist before sharing a skill
+
+- [ ] Instructions validate, use stable IDs, and have observable conditions and outcomes.
+- [ ] The script accepts JSON stdin, emits only JSON stdout, and handles invalid input explicitly.
+- [ ] Tests cover representative inputs, boundaries, failures, and regressions.
+- [ ] Dependencies and execution requirements are documented.
+- [ ] No secrets, private inputs, private oracle tests, or sensitive trace data are committed.
+- [ ] Code is reviewed and run in an environment appropriate for its trust level.
+- [ ] Results are verified against a genuinely independent evaluation set.
+
+For current system boundaries, read [Architecture](ARCHITECTURE.md), [Implementation status](IMPLEMENTATION_STATUS.md), and [Security](../SECURITY.md).
