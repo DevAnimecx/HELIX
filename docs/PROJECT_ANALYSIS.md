@@ -72,3 +72,81 @@ skill package ──► parser / validator ──► subprocess executor ──�
 6. **No scheduler or job queue.** `dream()` is caller-driven. There is no durable retry, lease, or concurrency control.
 7. **Docker is defense-in-depth only.** The worker and oracle use sensible flags, but Docker shares the host kernel and daemon. The docs must keep saying so.
 
+## 3. Correctness findings
+
+### Fixed: Unicode through pipes on Windows
+
+`execute()` used `text=True` with the platform default encoding. When pytest captured stdout as a pipe, the child wrote Windows-1252 and raised `UnicodeEncodeError` for emoji/CJK text. The trace then had `output=None`.
+
+Fix: force `PYTHONIOENCODING=utf-8` and `PYTHONUTF8=1`, and decode with `encoding='utf-8'` in `execute()`, `run_tests()`, the verifier, and the Docker worker.
+
+Regression test: `test_unicode_survives_pipe_on_all_platforms`.
+
+### Fixed: insight base hashes were CRLF-sensitive
+
+`publish_insight()` hashed the in-memory string, while `adopt_insight()` hashed raw file bytes. On Windows, `Path.write_text()` can produce CRLF, so a semantically identical base failed the stale-base check.
+
+Fix: normalize CRLF/CR to LF and hash UTF-8 text on both sides. The check remains exact for normalized content; it no longer rejects a platform-equivalent checkout.
+
+Regression test: `test_share_insight_with_gates_and_preferences` writes with platform-default newlines.
+
+### Fixed: hard-coded `python3`
+
+`Verifier.check()` invoked `python3`, which is not guaranteed on Windows. It now uses `sys.executable`, matching the interpreter running HELIX.
+
+### Fixed: syntax errors escaped as `SyntaxError`
+
+`Registry.add_pathogen()`, `Verifier.add()`, and `Verifier.escalate()` compiled user-supplied expressions. Invalid Python now raises a clear `ValueError` at the API boundary.
+
+### Hardened: validation of external state
+
+- `Helix` rejects malformed `frontier.json` instead of crashing later.
+- `Verifier` rejects corrupt state shapes.
+- `Route` validates names, triggers, children, and skill references.
+- `HelixConfig` rejects non-positive limits, invalid weights, and blank worker images.
+- `OpenAIAdapter` validates timeout and budget values.
+
+### Remaining correctness risks
+
+- `judge()` cannot verify that supplied observations are true.
+- `_safe_target()` is a path check, not a sandbox; a symlink or race on a shared filesystem is still a concern.
+- Candidate evidence matching is string equality, not semantic support.
+- Git snapshots are best-effort lineage records, not a transactional write-ahead log.
+- Reused validation tasks can overfit.
+- `parallel_workers` is configuration only; the engine remains largely sequential.
+
+## 4. Security assessment
+
+### Current boundary
+
+| Layer | Default | Boundary quality |
+|---|---|---|
+| Skill script | Host subprocess | None; runs as current user |
+| Skill tests | Host pytest | None |
+| Verifier assertions | Host subprocess | None; trusted expressions only |
+| Docker worker | Optional | Resource/network restrictions; shared kernel |
+| Docker oracle | Optional | Separates skill and tests; shared kernel |
+| Model adapter | Optional | Sends traces to provider; data-retention risk |
+| Registry / SQLite | Local files | No encryption or access control |
+
+### Positive controls
+
+- Network-disabled, read-only containers with dropped capabilities, no-new-privileges, PID/memory/CPU limits, and non-root user in Docker paths.
+- Hidden tests are mounted only in the grader container; the skill output is passed as JSON.
+- Candidate file scope excludes tests and internal state.
+- Model task payload omits `oracle_test`.
+- API URLs require HTTPS except loopback.
+- No secrets are required for the demo or test suite.
+
+### Non-negotiable limitations
+
+- Docker is not a secure boundary against malicious code.
+- The host process and credentials remain reachable outside the container path.
+- Prompt injection can influence model output; deterministic gates reduce, but do not eliminate, the risk.
+- Logs, traces, branch copies, and event payloads can contain sensitive data.
+- There is no access control, secret vault, audit trail, or incident-response process.
+- `--max-reported-tokens` is a soft check between calls, not a hard budget.
+- The project has not been independently security-reviewed.
+
+**Recommendation:** keep the repository positioned as a research prototype. Do not add a "production ready" badge or autonomous deployment claims without a separate isolation service, independent oracle, held-out evaluation, and security review.
+
