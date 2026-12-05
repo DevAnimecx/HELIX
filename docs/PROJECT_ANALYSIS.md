@@ -150,3 +150,90 @@ Regression test: `test_share_insight_with_gates_and_preferences` writes with pla
 
 **Recommendation:** keep the repository positioned as a research prototype. Do not add a "production ready" badge or autonomous deployment claims without a separate isolation service, independent oracle, held-out evaluation, and security review.
 
+## 5. Testing assessment
+
+The suite now covers:
+
+- parser grammar, CRLF input, duplicate IDs, instruction deletion, conditions;
+- Unicode execution, timeouts, package tests, Git helpers;
+- coverage labels, diagnostics memory, verifier persistence/escalation;
+- candidate scope, evidence gates, config validation, frontier state, lineage;
+- merge, fork, plateau pruning, strategy persistence;
+- workflows: pairing, environment context, crossover, dreaming, immune checks, insight sharing;
+- CLI: create, validate, run, test, diagnose, verify, route, branch, version;
+- packaging metadata, attribution, CI matrix, `.gitattributes`;
+- Docker worker flags and fail-closed behavior;
+- oracle mount separation and infrastructure error handling.
+
+### Gaps in the suite
+
+- No live Docker integration test (intentional; requires a trusted daemon/image).
+- No live provider test (intentional; requires credentials and cost controls).
+- Limited concurrency/race testing.
+- No property-based testing of the parser or condition language.
+- No mutation testing or formal coverage threshold.
+- No benchmark or statistical comparison of evolution strategies.
+
+## 6. Documentation and repository hygiene
+
+The README now states the value proposition, architecture, exact limitations, install steps, demo output, CLI, provider workflow, cross-platform notes, status, contribution paths, license, and author attribution. Community files provide a realistic open-source surface:
+
+- MIT license and citation metadata;
+- security policy with private reporting guidance;
+- contribution guide, code of conduct, changelog;
+- issue forms, PR template, CODEOWNERS, Dependabot;
+- CI on Linux/Windows and CodeQL.
+
+The main documentation risk is **drift** between the roadmap/status table and the code. The status document should be updated in the same pull request as behavior changes.
+
+## 7. Prioritized recommendations
+
+### P0 — safety and correctness
+
+1. Move candidate execution, tests, and assertions into a disposable, independently secured worker (VM or dedicated isolation service), not just Docker on the host.
+2. Separate the oracle into its own service with independent credentials, audit logs, and hidden-test storage.
+3. Add a crash-consistent state model or explicitly mark JSON/SQLite/Git writes as best-effort with recovery tooling.
+4. Add a protected production baseline and an invariant that generated candidates cannot alter tests or oracle access.
+
+### P1 — evaluation quality
+
+1. Create a final held-out set that is never used for selection.
+2. Add reproducible paired benchmarks, confidence intervals, and cost/latency reporting.
+3. Add property-based tests for the parser, conditions, contracts, routing, and path checks.
+4. Test concurrency, cancellation, and partial-failure recovery.
+
+### P2 — maintainability
+
+1. Split `evolution.py` into candidate evaluation, frontier lifecycle, and persistence modules.
+2. Add structured logging/metrics instead of ad-hoc JSON history fields.
+3. Validate adapter responses against explicit schemas before constructing candidates.
+4. Add provider retries with idempotency keys and hard external budget enforcement.
+
+### P3 — ecosystem
+
+1. Connect registry events, crossover, contracts, and adversarial tasks through the same isolated gates.
+2. Add a scheduler with leases, retries, and cancellation.
+3. Implement semantic routing only after deterministic routing and evaluation are stable.
+4. Add a real UI/dashboard only after the underlying state model is trustworthy.
+
+## 8. Verification commands
+
+```bash
+python -m pip install -e ".[dev]"
+python -m ruff check .
+python -m ruff format --check .
+python -m pytest -q
+python -m pytest --cov=helix --cov-report=term-missing
+python -m build
+python -m twine check dist/*
+```
+
+The deterministic demo:
+
+```bash
+helix-demo --workspace ./helix-demo-workspace
+```
+
+## 9. Conclusion
+
+HELIX is a thoughtful, well-scoped prototype with an honest security posture and a useful set of deterministic primitives. The polish pass fixes genuine cross-platform defects, makes packaging and repository operations professional, and adds the missing contributor and security surfaces. The central research claims still require independent evaluation and a real isolation boundary; until then, the project should remain explicitly experimental.
