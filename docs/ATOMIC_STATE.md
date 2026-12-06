@@ -18,13 +18,18 @@ best-effort writes for durability.
 | Ecosystem registry | `registry.sqlite` | SQLite connection, explicit commit per operation | Per-database transaction; no cross-database transaction |
 | Git snapshots | `history.git` (bare repository) | One commit and one ref update per snapshot | Git refs are updated atomically per ref; package files, JSON, and refs are not coordinated |
 | Workspace lock | `.helix.lock` under the workspace | Exclusive file creation with PID, token, host, and timestamp | Best-effort single-writer guard, not a security boundary; stale files require explicit recovery |
-| Skill scaffold | Output skill directory | Direct creation and writes | A failure can leave a partial scaffold; remove it before retrying |
+| Skill scaffold | Output skill directory | Direct directory creation; file contents use atomic replacement | A failure can leave a partial scaffold; remove it before retrying |
 
 Tests use context managers for `Memory` and `StrategyStore`; `Helix` closes its
 strategy store and releases the workspace lock in `close()`/`__exit__`. Callers
 that construct `Memory`, `StrategyStore`, or `Registry` directly must close them.
 `Helix` validates an existing `frontier.json` before opening its SQLite store, so
 invalid state does not leak a connection or hold the lock.
+
+New atomic replacements use normal umask-derived permissions, and replacing an
+existing file preserves its mode. This keeps scaffolded package files readable
+by the unprivileged Docker worker. Temporary files are created exclusively in
+the destination directory and are never world-writable.
 
 ## Workspace lock and recovery
 

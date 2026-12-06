@@ -94,7 +94,7 @@ def test_worker_executes_skill_in_container(docker_image: str, tmp_path: Path) -
     skill = create_skill(tmp_path / 'skills', 'echo')
     result = DockerWorker(docker_image).execute(skill, {'text': 'Héllo 世界'})
 
-    assert result['returncode'] == 0
+    assert result['returncode'] == 0, result['stderr'] or result['stdout']
     assert result['output'] == {'result': 'Héllo 世界'}
     assert result['timed_out'] is False
 
@@ -103,7 +103,7 @@ def test_worker_runs_scratch_tests_in_container(docker_image: str, tmp_path: Pat
     skill = create_skill(tmp_path / 'skills', 'echo')
     completed = DockerWorker(docker_image).tests(skill)
 
-    assert completed.returncode == 0, completed.stderr
+    assert completed.returncode == 0, completed.stderr or completed.stdout
     assert 'passed' in completed.stdout
 
 

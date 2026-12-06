@@ -1,5 +1,6 @@
 import json
 import os
+import stat
 from pathlib import Path
 
 import pytest
@@ -181,6 +182,26 @@ def test_atomic_write_failure_cleans_up_temporary_file(monkeypatch, tmp_path):
         atomic_write_text(path, 'hello')
     assert not path.exists()
     assert not list(tmp_path.glob('*.tmp'))
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='POSIX permission semantics')
+def test_atomic_write_uses_umask_friendly_permissions(tmp_path):
+    path = tmp_path / 'value.txt'
+    previous = os.umask(0o022)
+    try:
+        atomic_write_text(path, 'hello')
+    finally:
+        os.umask(previous)
+    assert stat.S_IMODE(path.stat().st_mode) == 0o644
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='POSIX permission semantics')
+def test_atomic_write_preserves_existing_permissions(tmp_path):
+    path = tmp_path / 'value.txt'
+    path.write_text('old', encoding='utf-8')
+    path.chmod(0o640)
+    atomic_write_text(path, 'new')
+    assert stat.S_IMODE(path.stat().st_mode) == 0o640
 
 
 def test_lock_documents_handle_invalid_content(tmp_path):

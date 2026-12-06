@@ -39,7 +39,7 @@ The repository is a **credible research substrate**, not a production autonomous
 | State cleanup | SQLite stores are context managers; invalid frontier state no longer opens a strategy store |
 | Typing | `py.typed`, mypy configuration, and a clean type check |
 | Tests | State/recovery, routing/environment, adapter-schema, paired-statistics, live-command, console-entrypoint, property-based, and opt-in Docker E2E coverage |
-| Coverage | 85% enforced floor (measured 87.3% at this review) |
+| Coverage | 85% enforced floor (measured 87.6% at this review) |
 | CI | mypy, coverage, Docker E2E, docs links, pip-audit, SBOM, SHA-pinned actions, pinned Ruff |
 | Documentation | ADRs, state-durability reference, support and governance policies, link checker |
 | Benchmarks | Deterministic primitive microbenchmarks plus a descriptive paired harness with bootstrap intervals and cost/latency reporting; no evolution-strategy significance claim |

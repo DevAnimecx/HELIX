@@ -11,7 +11,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
-import tempfile
+import stat
 import time
 import uuid
 from pathlib import Path
@@ -39,6 +39,19 @@ def _fsync_directory(path: Path) -> None:
         os.close(descriptor)
 
 
+def _create_temporary(destination: Path) -> tuple[int, str]:
+    """Create a unique same-directory temporary file with normal umask semantics."""
+
+    for _ in range(100):
+        candidate = destination.parent / f'.{destination.name}.{uuid.uuid4().hex}.tmp'
+        try:
+            descriptor = os.open(candidate, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
+        except FileExistsError:
+            continue
+        return descriptor, str(candidate)
+    raise FileExistsError('Could not create a unique temporary file')
+
+
 def atomic_write_text(path: Path | str, content: str, *, newline: str = '\n') -> None:
     """Write UTF-8 text through a same-directory temporary file and ``os.replace``.
 
@@ -49,12 +62,11 @@ def atomic_write_text(path: Path | str, content: str, *, newline: str = '\n') ->
 
     destination = Path(path)
     destination.parent.mkdir(parents=True, exist_ok=True)
-    descriptor, temporary = tempfile.mkstemp(
-        dir=destination.parent,
-        prefix=f'.{destination.name}.',
-        suffix='.tmp',
-    )
+    descriptor, temporary = _create_temporary(destination)
     try:
+        if os.name != 'nt':
+            with contextlib.suppress(FileNotFoundError):
+                os.chmod(temporary, stat.S_IMODE(destination.stat().st_mode))
         with os.fdopen(descriptor, 'w', encoding='utf-8', newline=newline) as handle:
             handle.write(content)
             handle.flush()
@@ -440,11 +452,14 @@ def recover_workspace(
                         item['status'] = 'missing'
                         changed = True
                         actions.append(f'marked branch {item.get("name")} as missing')
-                    elif branch_report['exists'] and not branch_report['package_valid']:
-                        if item.get('status') != 'invalid':
-                            item['status'] = 'invalid'
-                            changed = True
-                            actions.append(f'marked branch {item.get("name")} as invalid')
+                    elif (
+                        branch_report['exists']
+                        and not branch_report['package_valid']
+                        and item.get('status') != 'invalid'
+                    ):
+                        item['status'] = 'invalid'
+                        changed = True
+                        actions.append(f'marked branch {item.get("name")} as invalid')
                 if changed:
                     atomic_write_json(statefile, data)
     finally:
