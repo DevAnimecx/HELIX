@@ -16,6 +16,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+from .state import atomic_write_json
+
 _UTF8_ENV = {'PYTHONIOENCODING': 'utf-8', 'PYTHONUTF8': '1'}
 
 
@@ -47,10 +49,7 @@ class Verifier:
             self.state = {'assertions': [], 'escalations': 0}
 
     def save(self) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.path.write_text(
-            json.dumps(self.state, indent=2) + '\n', encoding='utf-8', newline='\n'
-        )
+        atomic_write_json(self.path, self.state)
 
     def add(self, name: str, expression: str) -> None:
         if (
@@ -162,7 +161,7 @@ def oracle(
     service or VM for adversarial workloads.
     """
 
-    from .worker import DockerWorker
+    from .worker import DockerWorker, container_user
 
     skill = skill.resolve()
     tests = oracle_tests.resolve()
@@ -201,11 +200,13 @@ def oracle(
             '--pids-limit=128',
             '--memory=512m',
             '--cpus=1',
-            '--user=65534:65534',
+            f'--user={container_user()}',
             '--tmpfs',
             '/tmp:rw,noexec,nosuid,nodev,size=64m',
             '-e',
             'PYTHONDONTWRITEBYTECODE=1',
+            '-e',
+            'HOME=/tmp',
             '-v',
             f'{tests}:/oracle:ro',
             '-v',

@@ -1,7 +1,7 @@
 # Project analysis: HELIX
 
-**Author:** Adarsh Kushwah  
-**Reviewed version:** 0.1.0 (December 2026)  
+**Author:** Adarsh Kushwah<br>
+**Reviewed version:** 0.1.1 (December 2026)<br>
 **Scope:** repository structure, architecture, correctness, cross-platform behavior, packaging, tests, documentation, CI, and remaining research risks.
 
 This is an engineering review of the prototype as committed. It is not an independent security audit or a benchmark.
@@ -26,7 +26,23 @@ The repository is a **credible research substrate**, not a production autonomous
 | Documentation | New README, banner, analysis, CLI reference, security policy, changelog, citation |
 | Community | Issue/PR templates, Code of Conduct, CODEOWNERS, Dependabot |
 | CI | Linux + Windows, Python 3.12/3.13/3.14, Ruff, packaging, CodeQL |
-| Tests | 76 tests, including regression coverage for Unicode, CRLF hashes, CLI, and packaging |
+| Tests | 76 tests at the v0.1.0 baseline, including regression coverage for Unicode, CRLF hashes, CLI, and packaging |
+
+### v0.1.1 hardening pass
+
+| Area | Change |
+|---|---|
+| State | Fsynced atomic writes for JSON, a workspace single-writer lock, integrity inspection, and opt-in recovery |
+| Routing | Deterministic hierarchy selects the starting branch in `Helix.evolve`; ambiguous routes raise |
+| Environment | Typed context is injected into execution and the oracle under a reserved input key |
+| Adapters | Explicit response schemas, candidate-budget enforcement, and bounded transient retries |
+| State cleanup | SQLite stores are context managers; invalid frontier state no longer opens a strategy store |
+| Typing | `py.typed`, mypy configuration, and a clean type check |
+| Tests | State/recovery, routing/environment, adapter-schema, paired-statistics, live-command, console-entrypoint, property-based, and opt-in Docker E2E coverage |
+| Coverage | 85% enforced floor (measured 87.6% at this review) |
+| CI | mypy, coverage, Docker E2E, docs links, pip-audit, SBOM, SHA-pinned actions, pinned Ruff |
+| Documentation | ADRs, state-durability reference, support and governance policies, link checker |
+| Benchmarks | Deterministic primitive microbenchmarks plus a descriptive paired harness with bootstrap intervals and cost/latency reporting; no evolution-strategy significance claim |
 
 ## 2. Architecture assessment
 
@@ -131,7 +147,7 @@ Regression test: `test_share_insight_with_gates_and_preferences` writes with pla
 
 ### Positive controls
 
-- Network-disabled, read-only containers with dropped capabilities, no-new-privileges, PID/memory/CPU limits, and non-root user in Docker paths.
+- Network-disabled, read-only containers with dropped capabilities, no-new-privileges, PID/memory/CPU limits, running as the invoking POSIX user (`nobody` on Windows).
 - Hidden tests are mounted only in the grader container; the skill output is passed as JSON.
 - Candidate file scope excludes tests and internal state.
 - Model task payload omits `oracle_test`.
@@ -167,12 +183,15 @@ The suite now covers:
 
 ### Gaps in the suite
 
-- No live Docker integration test (intentional; requires a trusted daemon/image).
+- The Docker integration test is opt-in and runs on Linux CI; it is not a
+  hardened-boundary test.
 - No live provider test (intentional; requires credentials and cost controls).
-- Limited concurrency/race testing.
-- No property-based testing of the parser or condition language.
-- No mutation testing or formal coverage threshold.
-- No benchmark or statistical comparison of evolution strategies.
+- Limited concurrency and cancellation testing; no crash-recovery tests.
+- Property-based tests now cover the parser, conditions, contracts, routing
+  tokens, budgets, and Pareto selection, but not every parser failure mode.
+- Coverage is enforced at 85%; mutation testing is still absent.
+- The benchmark harness measures primitives only. There is no statistical
+  comparison of evolution strategies or paired held-out evaluation.
 
 ## 6. Documentation and repository hygiene
 
@@ -182,7 +201,10 @@ The README now states the value proposition, architecture, exact limitations, in
 - security policy with private reporting guidance;
 - contribution guide, code of conduct, changelog;
 - issue forms, PR template, CODEOWNERS, Dependabot;
-- CI on Linux/Windows and CodeQL.
+- support and governance policies, architecture decision records, and a
+  state-durability reference;
+- CI on Linux/Windows, mypy, coverage, Docker E2E, documentation links,
+  dependency audit, SBOM, and CodeQL.
 
 The main documentation risk is **drift** between the roadmap/status table and the code. The status document should be updated in the same pull request as behavior changes.
 
@@ -199,7 +221,7 @@ The main documentation risk is **drift** between the roadmap/status table and th
 
 1. Create a final held-out set that is never used for selection.
 2. Add reproducible paired benchmarks, confidence intervals, and cost/latency reporting.
-3. Add property-based tests for the parser, conditions, contracts, routing, and path checks.
+3. Add property-based tests for the parser, conditions, contracts, routing, and path checks. (v0.1.1 covers conditions, contracts, parsing, routing tokens, budgets, and Pareto selection; path-check properties remain open.)
 4. Test concurrency, cancellation, and partial-failure recovery.
 
 ### P2 — maintainability
@@ -222,11 +244,17 @@ The main documentation risk is **drift** between the roadmap/status table and th
 python -m pip install -e ".[dev]"
 python -m ruff check .
 python -m ruff format --check .
-python -m pytest -q
-python -m pytest --cov=helix --cov-report=term-missing
+python -m mypy helix
+python -m pytest -q -m "not docker" --cov=helix --cov-report=term-missing
+python scripts/check_links.py
+python benchmarks/benchmark.py --iterations 3
 python -m build
 python -m twine check dist/*
 ```
+
+With a running Docker daemon, also run `python -m pytest -m docker`; the test
+builds its own minimal image. Live provider calls require credentials and are not
+part of the verification gate.
 
 The deterministic demo:
 
@@ -236,4 +264,4 @@ helix-demo --workspace ./helix-demo-workspace
 
 ## 9. Conclusion
 
-HELIX is a thoughtful, well-scoped prototype with an honest security posture and a useful set of deterministic primitives. The polish pass fixes genuine cross-platform defects, makes packaging and repository operations professional, and adds the missing contributor and security surfaces. The central research claims still require independent evaluation and a real isolation boundary; until then, the project should remain explicitly experimental.
+HELIX is a thoughtful, well-scoped prototype with an honest security posture and a useful set of deterministic primitives. The v0.1.1 pass adds atomic JSON writes, a workspace lock and recovery command, engine-level routing and environment context, adapter response schemas and bounded retries, type checking, a coverage floor, property-based tests, real Docker protocol tests on Linux CI, and explicit state-durability documentation without turning limitations into marketing claims. The central research claims still require independent evaluation and a real isolation boundary; until then, the project should remain explicitly experimental.

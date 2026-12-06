@@ -1,3 +1,4 @@
+import re
 import tomllib
 from pathlib import Path
 
@@ -37,6 +38,20 @@ def test_ci_matrix_covers_windows_and_supported_versions():
     assert "'3.14'" in workflow
     assert 'ruff check' in workflow
     assert 'ruff format --check' in workflow
+    assert 'mypy helix' in workflow
+    assert '--cov=helix' in workflow
+    assert '-m docker' in workflow
+    assert 'pip_audit' in workflow
+    assert 'cyclonedx-py' in workflow
+
+
+def test_workflows_pin_actions_to_commit_shas():
+    for path in sorted((ROOT / '.github' / 'workflows').glob('*.yml')):
+        text = path.read_text(encoding='utf-8')
+        for action in re.findall(r'uses:\s*([^\s#]+)', text):
+            assert re.fullmatch(r'[^@]+@[0-9a-f]{40}', action), (
+                f'{path.name}: action is not pinned to a commit SHA: {action}'
+            )
 
 
 def test_gitattributes_normalizes_text_to_lf():

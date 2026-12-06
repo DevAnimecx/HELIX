@@ -207,7 +207,7 @@ def introspect(history: list[dict], instruction_id: str, recent: int = 3) -> dic
 def validate_contract(value: Any, contract: dict) -> list[str]:
     """Validate a basic JSON-compatible contract subset. No implicit coercion."""
 
-    types = {
+    types: dict[str, type | tuple[type, ...]] = {
         'object': dict,
         'array': list,
         'string': str,
@@ -228,7 +228,7 @@ def validate_contract(value: Any, contract: dict) -> list[str]:
         ):
             errors.append(f'{path}: expected {expected_type}')
             return
-        if expected_type == 'object':
+        if expected_type == 'object' and isinstance(obj, dict):
             properties = spec.get('properties', {})
             for key in spec.get('required', []):
                 if key not in obj:
@@ -239,7 +239,7 @@ def validate_contract(value: Any, contract: dict) -> list[str]:
             if spec.get('additionalProperties') is False:
                 for key in obj.keys() - properties.keys():
                     errors.append(f'{path}.{key}: unexpected')
-        if expected_type == 'array' and 'items' in spec:
+        if expected_type == 'array' and 'items' in spec and isinstance(obj, list):
             for index, item in enumerate(obj):
                 visit(item, spec['items'], f'{path}[{index}]')
 

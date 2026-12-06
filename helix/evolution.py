@@ -9,7 +9,6 @@ from __future__ import annotations
 import asyncio
 import copy
 import json
-import os
 import random
 import shutil
 import sqlite3
@@ -17,15 +16,18 @@ import tempfile
 import time
 import uuid
 from collections.abc import Callable
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any, Protocol
 
 from .conditions import evaluate_activations
 from .core import create_skill, execute, run_tests, validate_package
 from .diagnostics import judge, propose
+from .ecosystem import resolve_environment
 from .gitstore import GitStore
+from .routing import Hierarchy
 from .selection import allocate_budget, is_plateaued, pareto_front
+from .state import WorkspaceLock, atomic_write_json, atomic_write_text
 from .verifier import Verifier
 from .worker import DockerWorker
 
@@ -66,6 +68,12 @@ class HelixConfig:
     git_history: bool = True
     worker_image: str | None = None
     immune_registry: str | None = None
+    routing_path: Path | None = None
+    environment_name: str | None = None
+    environment_base: dict[str, Any] = field(default_factory=dict)
+    environment_overrides: dict[str, dict[str, Any]] = field(default_factory=dict)
+    environment_types: dict[str, type] = field(default_factory=dict)
+    lock_workspace: bool = True
 
     def __post_init__(self) -> None:
         self.root = Path(self.root).resolve()
@@ -89,6 +97,31 @@ class HelixConfig:
             raise ValueError('weights must be non-negative and nonzero')
         if self.worker_image is not None and not self.worker_image.strip():
             raise ValueError('worker_image must be a nonempty string or None')
+        if self.routing_path is not None:
+            self.routing_path = Path(self.routing_path).resolve()
+        if self.environment_name is not None:
+            if not isinstance(self.environment_name, str) or not self.environment_name.strip():
+                raise ValueError('environment_name must be a nonempty string')
+            if not self.environment_types:
+                raise ValueError('environment_types are required when environment_name is set')
+            if not isinstance(self.environment_base, dict) or not isinstance(
+                self.environment_overrides, dict
+            ):
+                raise ValueError('environment_base and environment_overrides must be objects')
+            if not all(
+                isinstance(key, str) and key and isinstance(value, type)
+                for key, value in self.environment_types.items()
+            ):
+                raise ValueError('environment_types must map nonempty names to Python types')
+            if not all(
+                isinstance(name, str) and isinstance(values, dict)
+                for name, values in self.environment_overrides.items()
+            ):
+                raise ValueError('environment_overrides must map names to objects')
+        elif self.environment_base or self.environment_overrides or self.environment_types:
+            raise ValueError('environment_name is required for environment settings')
+        if not isinstance(self.lock_workspace, bool):
+            raise ValueError('lock_workspace must be a boolean')
 
 
 @dataclass
@@ -242,6 +275,12 @@ class StrategyStore:
     def close(self) -> None:
         self.db.close()
 
+    def __enter__(self) -> StrategyStore:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
 
 class Helix:
     """Local API with explicit adapter and oracle injection.
@@ -268,9 +307,6 @@ class Helix:
         self.packages.mkdir(exist_ok=True)
         self.statefile = self.root / 'frontier.json'
         self.rng = random.Random(config.seed)
-        self.strategies = StrategyStore(self.root / 'strategies.sqlite')
-        self.git = GitStore(self.root / 'history.git') if config.git_history else None
-        self.worker = DockerWorker(config.worker_image) if config.worker_image else None
         self.branches: dict[str, Branch] = {}
         if self.statefile.exists():
             try:
@@ -280,30 +316,122 @@ class Helix:
                 for item in items:
                     branch = Branch(**item)
                     self.branches[branch.name] = branch
-            except (json.JSONDecodeError, TypeError, ValueError) as exc:
+            except (OSError, json.JSONDecodeError, TypeError, ValueError) as exc:
                 raise ValueError(f'Invalid frontier state: {exc}') from exc
+        self.hierarchy: Hierarchy | None = None
+        if config.routing_path is not None:
+            if not config.routing_path.is_file():
+                raise ValueError(f'Routing hierarchy not found: {config.routing_path}')
+            self.hierarchy = Hierarchy.load(config.routing_path)
+        self._lock = WorkspaceLock(self.root, enabled=config.lock_workspace)
+        self._lock.acquire()
+        self._closed = False
+        try:
+            self.strategies = StrategyStore(self.root / 'strategies.sqlite')
+            try:
+                self.git = GitStore(self.root / 'history.git') if config.git_history else None
+                self.worker = DockerWorker(config.worker_image) if config.worker_image else None
+            except Exception:
+                self.strategies.close()
+                raise
+        except Exception:
+            self._lock.release()
+            raise
 
     def _save(self) -> None:
-        temp = self.statefile.with_suffix('.tmp')
-        temp.write_text(
-            json.dumps([asdict(branch) for branch in self.branches.values()], indent=2) + '\n',
-            encoding='utf-8',
-            newline='\n',
+        atomic_write_json(
+            self.statefile,
+            [asdict(branch) for branch in self.branches.values()],
         )
-        os.replace(temp, self.statefile)
 
     def _branch(self, name: str) -> Branch:
         if name not in self.branches:
             raise KeyError(f'Unknown branch: {name}')
         return self.branches[name]
 
+    def _environment_payload(self, inputs: dict[str, Any]) -> dict[str, Any]:
+        """Add typed, declared environment parameters under ``_helix_context``."""
+
+        if self.config.environment_name is None:
+            return inputs
+        if not isinstance(inputs, dict):
+            raise ValueError('Task inputs must be an object')
+        if '_helix_context' in inputs:
+            raise ValueError('Reserved context input')
+        overrides = dict(self.config.environment_overrides)
+        overrides.setdefault(self.config.environment_name, {})
+        parameters = resolve_environment(
+            self.config.environment_base,
+            overrides,
+            self.config.environment_name,
+            self.config.environment_types,
+        )
+        payload = copy.deepcopy(inputs)
+        payload['_helix_context'] = {
+            'environment': self.config.environment_name,
+            'parameters': parameters,
+        }
+        return payload
+
+    def _execute(self, path: Path, inputs: dict[str, Any], timeout: int) -> dict[str, Any]:
+        payload = self._environment_payload(inputs)
+        runner = self.worker.execute if self.worker else execute
+        return runner(path, payload, timeout)
+
     def _oracle(self, path: Path, task: Task) -> str:
         if self.oracle is None:
             raise RuntimeError('No oracle configured; cannot evaluate or accept candidates')
-        result = self.oracle(path, task)
+        effective = task
+        if self.config.environment_name is not None:
+            effective = replace(task, inputs=self._environment_payload(task.inputs))
+        result = self.oracle(path, effective)
         if result not in ('PASS', 'FAIL'):
             raise RuntimeError('Oracle must return PASS or FAIL')
         return result
+
+    def select_route(self, text: str) -> dict[str, Any] | None:
+        """Return the deterministic hierarchy route for text, if configured."""
+
+        if self.hierarchy is None:
+            return None
+        return self.hierarchy.select(text)
+
+    def branch_for_task(self, text: str) -> Branch:
+        """Resolve a routed skill reference to one active branch.
+
+        Ambiguity is an error rather than an arbitrary branch choice.
+        """
+
+        route = self.select_route(text)
+        if route is None:
+            if self.hierarchy is None:
+                raise ValueError('No routing hierarchy configured')
+            raise ValueError('No route matched the task instruction')
+        skill = route['skill']
+        exact = [
+            branch
+            for branch in self.branches.values()
+            if branch.name == skill and branch.status == 'active'
+        ]
+        if len(exact) == 1:
+            return exact[0]
+        matches = [
+            branch
+            for branch in self.branches.values()
+            if branch.skill_name == skill and branch.status == 'active'
+        ]
+        if not matches:
+            raise ValueError(f'No active branch for routed skill: {skill}')
+        if len(matches) > 1:
+            raise ValueError(f'Ambiguous active branches for routed skill: {skill}')
+        return matches[0]
+
+    def workspace_status(self) -> dict[str, Any]:
+        """Return the read-only workspace integrity report."""
+
+        from .state import inspect_workspace
+
+        return inspect_workspace(self.root)
 
     def _test_gate(self, path: Path) -> None:
         timeout = min(30, self.config.timeout)
@@ -353,14 +481,11 @@ class Helix:
 
         with tempfile.TemporaryDirectory(dir=self.root) as temp:
             path = create_skill(Path(temp), name)
-            (path / '.helix' / 'examples.json').write_text(
-                json.dumps([asdict(example) for example in examples], indent=2),
-                encoding='utf-8',
-                newline='\n',
+            atomic_write_json(
+                path / '.helix' / 'examples.json',
+                [asdict(example) for example in examples],
             )
-            (path / '.helix' / 'task.json').write_text(
-                json.dumps(asdict(task), indent=2), encoding='utf-8', newline='\n'
-            )
+            atomic_write_json(path / '.helix' / 'task.json', asdict(task))
             return self.register(path)
 
     def _evaluate(self, path: Path, tasks: list[Task]) -> list[str]:
@@ -389,8 +514,7 @@ class Helix:
         ):
             raise ValueError('Evidence required')
         target = self._safe_target(root, candidate.target_file)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(candidate.content, encoding='utf-8', newline='\n')
+        atomic_write_text(target, candidate.content)
         validate_package(root, old_ids)
         self._test_gate(root)
 
@@ -409,17 +533,13 @@ class Helix:
             parent.generation + 1,
             parent.name,
         )
-        (destination / '.helix' / 'lineage.json').write_text(
-            json.dumps(
-                {
-                    'parent': parent.name,
-                    'generation': branch.generation,
-                    'mutation': asdict(candidate),
-                },
-                indent=2,
-            ),
-            encoding='utf-8',
-            newline='\n',
+        atomic_write_json(
+            destination / '.helix' / 'lineage.json',
+            {
+                'parent': parent.name,
+                'generation': branch.generation,
+                'mutation': asdict(candidate),
+            },
         )
         if self.git:
             self.git.snapshot(name, destination, f'Generation {branch.generation}', parent.name)
@@ -483,13 +603,18 @@ class Helix:
         active = [branch for branch in self.branches.values() if branch.status == 'active']
         if not active:
             raise ValueError('Register a skill first')
-        current = self._branch(branch_name) if branch_name else active[0]
+        if branch_name:
+            current = self._branch(branch_name)
+        elif self.hierarchy is not None:
+            current = self.branch_for_task(task.instruction)
+        else:
+            current = active[0]
 
         for _ in range(iterations):
             path = Path(current.path)
             instructions = validate_package(path)
             trace = await asyncio.to_thread(
-                self.worker.execute if self.worker else execute,
+                self._execute,
                 path,
                 task.inputs,
                 min(task.timeout, self.config.timeout),
@@ -858,17 +983,24 @@ class Helix:
                     'test union',
                 ),
             )
-            (Path(child.path) / '.helix' / 'merge-parent.json').write_text(
-                json.dumps({'other_parent': b.name}), encoding='utf-8', newline='\n'
+            atomic_write_json(
+                Path(child.path) / '.helix' / 'merge-parent.json',
+                {'other_parent': b.name},
             )
             a.status = b.status = 'merged'
             self._save()
             return child
 
     def close(self) -> None:
-        """Close the strategy database."""
+        """Close the strategy database and release the workspace lock."""
 
-        self.strategies.close()
+        if getattr(self, '_closed', False):
+            return
+        self._closed = True
+        try:
+            self.strategies.close()
+        finally:
+            self._lock.release()
 
     def __enter__(self) -> Helix:
         return self

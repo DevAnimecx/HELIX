@@ -134,7 +134,42 @@ helix route examples/routing/hierarchy.json --task "clean csv data" --all
 
 Loads a deterministic hierarchy and matches token triggers at each level. Without `--all`, prints the single deepest match or `null`. With `--all`, prints every matching skill route sorted deepest-first. Ambiguous deepest matches cause an error rather than an arbitrary choice.
 
-This router is not wired into execution; it selects declared skill references from data.
+`HelixConfig(routing_path=...)` wires the same hierarchy into `Helix.evolve`: the task instruction selects the starting active branch. The standalone command only inspects routes; it does not execute a skill.
+
+## `helix workspace`
+
+```bash
+helix workspace status ./workspace
+helix workspace recover ./workspace --apply
+helix workspace recover ./workspace --apply --break-stale-lock
+helix workspace unlock ./workspace --force
+```
+
+`status` prints a read-only integrity report: lock ownership and liveness, frontier validity and branch count, branch directory/package checks, leftover temporary files, and whether `history.git` exists.
+
+`recover` without `--apply` only reports. With `--apply` it removes leftover temporary files and marks branches whose directories are missing as `missing`, or whose packages no longer validate as `invalid`. It refuses to run while a live lock is held and never rewrites invalid frontier JSON. `--break-stale-lock` removes a lock whose recorded process is no longer running; confirm the owner is gone first because PID reuse makes the check diagnostic.
+
+`unlock` removes a stale lock. It refuses a live lock unless `--force` is supplied. Locking is best-effort and does not coordinate machines or network filesystems. See [state durability](ATOMIC_STATE.md).
+
+## `helix ecosystem`
+
+```bash
+helix ecosystem stress --input '{"text":"Hi"}' --max-cases 12
+helix ecosystem preference --feedback more_detail --feedback more_detail --opt-in
+helix ecosystem pair --workspace ./ws --producer a --consumer b \
+  --input '{"text":"hi"}' --contract @contract.json
+helix ecosystem environment --workspace ./ws --branch a \
+  --input '{"text":"hi"}' --base '{"threshold":5}' \
+  --environments '{"production":{"threshold":50}}' \
+  --name production --types '{"threshold":"integer"}'
+```
+
+- `stress` emits bounded deterministic input mutations for review. It does not execute or score them.
+- `preference` returns a presentation-density suggestion from explicit feedback, only with `--opt-in`; without opt-in it returns the default.
+- `pair` executes a producer and consumer in sequence and validates the producer output against a JSON contract.
+- `environment` executes one branch with typed base values and named overrides. `--types` accepts `string`, `integer`, `number`, `boolean`, `object`, and `array`. The engine injects the resolved values under the reserved `_helix_context` input key.
+
+The same workflows are available from `helix.workflows` for direct Python use.
 
 ## `helix branch`
 
@@ -187,4 +222,5 @@ Requires `HELIX_API_KEY`, `HELIX_MODEL`, and optionally `HELIX_BASE_URL` (HTTPS,
 - [Architecture](ARCHITECTURE.md)
 - [Ecosystem workflows](ECOSYSTEM.md)
 - [Implementation status](IMPLEMENTATION_STATUS.md)
+- [State durability](ATOMIC_STATE.md)
 - [Security policy](../SECURITY.md)

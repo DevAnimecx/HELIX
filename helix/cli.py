@@ -11,7 +11,16 @@ from typing import Any
 from . import __version__
 from .core import Branches, create_skill, execute, run_tests, validate_package
 from .diagnostics import Memory, judge, propose
+from .evolution import Helix, HelixConfig
+from .state import (
+    WorkspaceLocked,
+    inspect_workspace,
+    lock_status,
+    read_lock,
+    recover_workspace,
+)
 from .verifier import Verifier, oracle
+from .workflows import adversarial_inputs, output_preference, run_in_environment, run_pair
 
 
 def _read_json(value: str) -> Any:
@@ -21,6 +30,28 @@ def _read_json(value: str) -> Any:
         path = Path(value[1:])
         return json.loads(path.read_text(encoding='utf-8'))
     return json.loads(value)
+
+
+_ENVIRONMENT_TYPES: dict[str, type] = {
+    'string': str,
+    'integer': int,
+    'number': float,
+    'boolean': bool,
+    'object': dict,
+    'array': list,
+}
+
+
+def _read_environment_types(value: str) -> dict[str, type]:
+    data = _read_json(value)
+    if not isinstance(data, dict) or not data:
+        raise ValueError('--types must be a nonempty JSON object')
+    result: dict[str, type] = {}
+    for key, name in data.items():
+        if not isinstance(key, str) or not key or name not in _ENVIRONMENT_TYPES:
+            raise ValueError(f'Invalid environment type mapping: {key!r}')
+        result[key] = _ENVIRONMENT_TYPES[name]
+    return result
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -73,6 +104,60 @@ def build_parser() -> argparse.ArgumentParser:
     route.add_argument('--task', required=True)
     route.add_argument('--all', action='store_true', help='Show every matching route')
 
+    workspace = sub.add_parser('workspace', help='Inspect or recover a HELIX workspace.')
+    workspace_sub = workspace.add_subparsers(dest='workspace_cmd', required=True)
+    workspace_status = workspace_sub.add_parser('status', help='Report integrity issues.')
+    workspace_status.add_argument('path')
+    workspace_recover = workspace_sub.add_parser(
+        'recover', help='Remove temp files and mark missing branches.'
+    )
+    workspace_recover.add_argument('path')
+    workspace_recover.add_argument('--apply', action='store_true')
+    workspace_recover.add_argument(
+        '--break-stale-lock',
+        action='store_true',
+        help='Remove a lock whose recorded process is no longer running.',
+    )
+    workspace_unlock = workspace_sub.add_parser(
+        'unlock', help='Remove a stale lock, or force-remove a live lock.'
+    )
+    workspace_unlock.add_argument('path')
+    workspace_unlock.add_argument('--force', action='store_true')
+
+    ecosystem = sub.add_parser('ecosystem', help='Run explicit deterministic ecosystem workflows.')
+    ecosystem_sub = ecosystem.add_subparsers(dest='ecosystem_cmd', required=True)
+    stress = ecosystem_sub.add_parser('stress', help='Generate adversarial input suggestions.')
+    stress.add_argument('--input', required=True, help='JSON object or @path')
+    stress.add_argument('--max-cases', type=int, default=12)
+    preference = ecosystem_sub.add_parser(
+        'preference', help='Compute an opt-in presentation-density suggestion.'
+    )
+    preference.add_argument('--feedback', action='append', default=[])
+    preference.add_argument('--opt-in', action='store_true')
+    preference.add_argument(
+        '--default', choices=['concise', 'balanced', 'detailed'], default='balanced'
+    )
+    pair = ecosystem_sub.add_parser('pair', help='Run a producer/consumer contract pair.')
+    pair.add_argument('--workspace', required=True)
+    pair.add_argument('--producer', required=True)
+    pair.add_argument('--consumer', required=True)
+    pair.add_argument('--input', required=True, help='JSON object or @path')
+    pair.add_argument('--contract', required=True, help='JSON object or @path')
+    environment = ecosystem_sub.add_parser(
+        'environment', help='Execute a branch with typed environment parameters.'
+    )
+    environment.add_argument('--workspace', required=True)
+    environment.add_argument('--branch', required=True)
+    environment.add_argument('--input', required=True, help='JSON object or @path')
+    environment.add_argument('--base', required=True, help='JSON object or @path')
+    environment.add_argument('--environments', required=True, help='JSON object or @path')
+    environment.add_argument('--name', required=True)
+    environment.add_argument(
+        '--types',
+        required=True,
+        help='JSON object mapping parameter names to string/integer/number/boolean/object/array',
+    )
+
     branch = sub.add_parser('branch', help='Standalone Git branch helper.')
     branch.add_argument('action', choices=['init', 'create', 'list', 'checkout', 'commit'])
     branch.add_argument('--repo', default='.')
@@ -97,18 +182,18 @@ def main(argv: list[str] | None = None) -> int:
                 )
             )
         elif args.cmd == 'test':
-            result = run_tests(Path(args.skill))
-            print(result.stdout, end='')
-            print(result.stderr, end='', file=sys.stderr)
-            return result.returncode
+            completed = run_tests(Path(args.skill))
+            print(completed.stdout, end='')
+            print(completed.stderr, end='', file=sys.stderr)
+            return completed.returncode
         elif args.cmd == 'run':
-            result = execute(
+            trace = execute(
                 Path(args.skill),
                 _read_json(args.input),
                 timeout=args.timeout,
             )
-            print(json.dumps(result, indent=2, ensure_ascii=False))
-            return 0 if result['returncode'] == 0 and result['output'] is not None else 1
+            print(json.dumps(trace, indent=2, ensure_ascii=False))
+            return 0 if trace['returncode'] == 0 and trace['output'] is not None else 1
         elif args.cmd == 'diagnose':
             path = Path(args.skill)
             instructions = validate_package(path)
@@ -125,11 +210,11 @@ def main(argv: list[str] | None = None) -> int:
                 memory.close()
             print(json.dumps({'coverage': labels, 'proposals': proposals}, indent=2))
         elif args.cmd == 'verify':
-            result = Verifier(Path(args.state)).check(
+            verification = Verifier(Path(args.state)).check(
                 _read_json(args.input), _read_json(args.output)
             )
-            print(json.dumps(result, indent=2))
-            return 0 if result['passed'] else 1
+            print(json.dumps(verification, indent=2))
+            return 0 if verification['passed'] else 1
         elif args.cmd == 'oracle':
             print(
                 oracle(
@@ -149,6 +234,81 @@ def main(argv: list[str] | None = None) -> int:
                     router.match(args.task) if args.all else router.select(args.task), indent=2
                 )
             )
+        elif args.cmd == 'workspace':
+            workspace_path = Path(args.path)
+            if args.workspace_cmd == 'status':
+                print(json.dumps(inspect_workspace(workspace_path), indent=2))
+            elif args.workspace_cmd == 'recover':
+                print(
+                    json.dumps(
+                        recover_workspace(
+                            workspace_path,
+                            apply=args.apply,
+                            break_stale_lock=args.break_stale_lock,
+                        ),
+                        indent=2,
+                    )
+                )
+            else:
+                status = lock_status(workspace_path)
+                if not status.get('locked'):
+                    print(json.dumps({'removed': False, 'reason': 'no lock'}, indent=2))
+                elif not args.force and status.get('stale') is not True:
+                    raise WorkspaceLocked(
+                        f'Lock is owned by a running process: {read_lock(workspace_path)}'
+                    )
+                else:
+                    (workspace_path / '.helix.lock').unlink()
+                    print(json.dumps({'removed': True, 'force': args.force}, indent=2))
+        elif args.cmd == 'ecosystem':
+            if args.ecosystem_cmd == 'stress':
+                print(
+                    json.dumps(
+                        adversarial_inputs(_read_json(args.input), args.max_cases),
+                        indent=2,
+                    )
+                )
+            elif args.ecosystem_cmd == 'preference':
+                print(
+                    json.dumps(
+                        output_preference(
+                            args.feedback,
+                            opted_in=args.opt_in,
+                            default=args.default,
+                        ),
+                        indent=2,
+                    )
+                )
+            elif args.ecosystem_cmd == 'pair':
+                with Helix(HelixConfig(root=Path(args.workspace))) as engine:
+                    print(
+                        json.dumps(
+                            run_pair(
+                                engine,
+                                args.producer,
+                                args.consumer,
+                                _read_json(args.input),
+                                _read_json(args.contract),
+                            ),
+                            indent=2,
+                        )
+                    )
+            else:
+                with Helix(HelixConfig(root=Path(args.workspace))) as engine:
+                    print(
+                        json.dumps(
+                            run_in_environment(
+                                engine,
+                                args.branch,
+                                _read_json(args.input),
+                                _read_json(args.base),
+                                _read_json(args.environments),
+                                args.name,
+                                _read_environment_types(args.types),
+                            ),
+                            indent=2,
+                        )
+                    )
         elif args.cmd == 'branch':
             branches = Branches(Path(args.repo))
             if args.action == 'init':

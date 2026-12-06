@@ -9,3 +9,9 @@ contact_links:
   - name: Documentation
     url: https://github.com/DevAnimecx/HELIX#readme
     about: Read the README, skill guide, architecture, and implementation status.
+  - name: Support policy
+    url: https://github.com/DevAnimecx/HELIX/blob/main/SUPPORT.md
+    about: Read the support scope and response expectations.
+  - name: Governance
+    url: https://github.com/DevAnimecx/HELIX/blob/main/GOVERNANCE.md
+    about: Read how project decisions and releases are handled.

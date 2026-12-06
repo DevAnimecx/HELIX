@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "helix-skills"
-version = "0.1.0"
+version = "0.1.1"
 description = "An experimental framework for observable, evidence-guided skill evolution."
 readme = "README.md"
 license = "MIT"
@@ -30,15 +30,18 @@ classifiers = [
     "Programming Language :: Python :: 3.14",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
     "Topic :: Software Development :: Quality Assurance",
+    "Typing :: Typed",
 ]
 dependencies = []
 
 [project.optional-dependencies]
 dev = [
     "build>=1.2",
+    "hypothesis>=6.100",
+    "mypy>=1.15",
     "pytest>=8",
     "pytest-cov>=5",
-    "ruff>=0.8",
+    "ruff==0.17.6",
     "twine>=5",
 ]
 
@@ -57,9 +60,23 @@ Security = "https://github.com/DevAnimecx/HELIX/security/policy"
 [tool.setuptools.packages.find]
 include = ["helix*"]
 
+[tool.setuptools.package-data]
+helix = ["py.typed"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra"
+markers = [
+    "docker: requires a running Docker daemon and a locally built test image",
+]
+
+[tool.mypy]
+python_version = "3.12"
+files = ["helix"]
+check_untyped_defs = true
+no_implicit_optional = true
+warn_unused_ignores = true
+show_error_codes = true
 
 [tool.coverage.run]
 source = ["helix"]
@@ -68,6 +85,7 @@ branch = true
 [tool.coverage.report]
 show_missing = true
 skip_covered = true
+fail_under = 85
 
 [tool.ruff]
 line-length = 100

@@ -10,7 +10,10 @@
 
 - [ ] `python -m ruff check .`
 - [ ] `python -m ruff format --check .`
-- [ ] `python -m pytest -q`
+- [ ] `python -m mypy helix`
+- [ ] `python -m pytest -q -m "not docker" --cov=helix --cov-report=term-missing`
+- [ ] `python scripts/check_links.py`
+- [ ] `python -m pytest -m docker` (if Docker paths changed)
 - [ ] `python -m build` (if packaging changed)
 - [ ] Added or updated tests for new behavior and failure paths
 - [ ] Updated documentation/status where scope or behavior changed

@@ -8,18 +8,25 @@
 
 [![CI](https://github.com/DevAnimecx/HELIX/actions/workflows/ci.yml/badge.svg)](https://github.com/DevAnimecx/HELIX/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/DevAnimecx/HELIX/actions/workflows/codeql.yml/badge.svg)](https://github.com/DevAnimecx/HELIX/actions/workflows/codeql.yml)
+[![Release](https://img.shields.io/github/v/release/DevAnimecx/HELIX)](https://github.com/DevAnimecx/HELIX/releases)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-3776ab.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-22c55e.svg)](LICENSE)
 
 **This Is by Adarsh Kushwah.** Created and maintained by [Adarsh Kushwah](https://github.com/DevAnimecx).
 
-[Quick start](#quick-start) · [Analysis](docs/PROJECT_ANALYSIS.md) · [Skill guide](docs/SKILL_GUIDE.md) · [CLI reference](docs/CLI_REFERENCE.md) · [Architecture](docs/ARCHITECTURE.md) · [Roadmap](docs/IMPLEMENTATION_STATUS.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
+[Quick start](#quick-start) · [Analysis](docs/PROJECT_ANALYSIS.md) · [Skill guide](docs/SKILL_GUIDE.md) · [CLI reference](docs/CLI_REFERENCE.md) · [Architecture](docs/ARCHITECTURE.md) · [Roadmap](docs/IMPLEMENTATION_STATUS.md) · [Atomic state](docs/ATOMIC_STATE.md) · [ADRs](docs/adr/README.md) · [Contributing](CONTRIBUTING.md) · [Governance](GOVERNANCE.md) · [Support](SUPPORT.md) · [Security](SECURITY.md)
 
 </div>
 
 > [!WARNING]
 > **HELIX is a research prototype, not a production autonomous-agent platform.**
 > Generated code, skill tests, and verifier assertions run on the host by default. The optional Docker worker and oracle are defense-in-depth, not a hardened multi-tenant sandbox. Do not use untrusted skills, model output, production secrets, or sensitive data. Read [SECURITY.md](SECURITY.md) and [Implementation status](docs/IMPLEMENTATION_STATUS.md) first.
+
+**0.1.1 is a large update to the 0.1.0 baseline.** It adds fsynced atomic JSON
+writes, a workspace single-writer lock and recovery command, engine-level
+routing and typed environment context, explicit adapter response schemas with
+bounded retries, and a descriptive paired benchmark harness. See the
+[changelog](CHANGELOG.md) for the full list and limits.
 
 ---
 
@@ -52,10 +59,11 @@ The repository deliberately separates:
 | Diagnosis | Coverage labels, revision questions, SQLite history | Requires supplied observations; no automatic patch |
 | Evolution | Staged candidates, test gate, oracle gate, validation selection, lineage | Not a full autonomous agent platform |
 | Verifier | Persistent executable assertions and escalation | Assertions run on the host; count is not difficulty |
-| Oracle | Optional two-container Docker protocol separating skill and hidden tests | Docker shares the host kernel; not a security boundary |
-| Model integration | OpenAI-compatible adapter and five-role experimental pipeline | Live provider and Docker flows are not verified in this environment |
-| Ecosystem | Registry, events, crossover, environments, contracts, introspection | Explicit opt-in workflows; no scheduler or co-evolution |
-| Cross-platform | UTF-8-safe subprocesses, LF-normalized generated files, Windows CI | Docker flows require a local trusted image |
+| Oracle | Optional two-container Docker protocol separating skill and hidden tests | Protocol exercised on Linux CI; Docker shares the host kernel and is not a security boundary |
+| Model integration | OpenAI-compatible adapter and five-role experimental pipeline with response schemas and bounded transient retries | Live provider flows require credentials and are not tested in CI |
+| Ecosystem | Registry, events, crossover, environments, contracts, introspection, deterministic routing | Explicit opt-in workflows; no scheduler or co-evolution |
+| State integrity | Fsynced atomic JSON writes, workspace lock, read-only status and conservative recovery | Not one cross-store transaction; local lock only |
+| Cross-platform | UTF-8-safe subprocesses, LF-normalized generated files, Windows CI | Docker flows require a daemon and a trusted local image |
 
 See the feature-by-feature [implementation status](docs/IMPLEMENTATION_STATUS.md) for the exact gaps.
 
@@ -142,6 +150,8 @@ HELIX/
 │   ├── workflows.py               # Opt-in crossover, dreaming, pairing, sharing
 │   ├── openai_adapter.py          # OpenAI-compatible model adapter
 │   ├── meta_pipeline.py           # Five-role experimental model pipeline
+│   ├── state.py                   # Atomic writes, workspace lock, inspection and recovery
+│   ├── schemas.py                 # Adapter response validation
 │   ├── routing.py                 # Deterministic hierarchy routing
 │   ├── selection.py               # Budget, Pareto, and plateau primitives
 │   ├── conditions.py              # Declarative activation conditions
@@ -153,11 +163,16 @@ HELIX/
 │   ├── echo/                      # Example skill package
 │   ├── live/                      # Public task and oracle-test format
 │   └── routing/                   # Example hierarchy
-├── tests/                         # Project test suite
-├── docs/                          # Analysis, architecture, CLI, skill guide, status
+├── tests/                         # Project test suite, including opt-in Docker E2E
+├── docs/                          # Analysis, architecture, CLI, ADRs, state durability, status
+├── benchmarks/                    # Primitive microbenchmarks and paired statistics harness
+├── scripts/                       # Documentation link checker
+├── docker/                        # Minimal image for opt-in integration tests
 ├── .github/                       # CI, CodeQL, issue and PR templates
 ├── CONTRIBUTING.md
 ├── CODE_OF_CONDUCT.md
+├── GOVERNANCE.md
+├── SUPPORT.md
 ├── CHANGELOG.md
 ├── CITATION.cff
 ├── SECURITY.md
@@ -201,6 +216,10 @@ helix test skills/NAME
 helix diagnose skills/NAME --trace @trace.json --observations @labels.json --wrong
 helix verify verifier.json --input '{"text":"a"}' --output '{"result":"a"}'
 helix route examples/routing/hierarchy.json --task "clean csv data"
+helix workspace status ./helix-workspace
+helix workspace recover ./helix-workspace --apply
+helix ecosystem stress --input '{"text":"Hi"}'
+helix ecosystem pair --workspace ./ws --producer a --consumer b --input '{"text":"hi"}' --contract @contract.json
 helix branch init --repo skills
 helix branch commit --repo skills --name "initial skill"
 helix branch create --repo skills --name skill-NAME
@@ -242,8 +261,10 @@ The API sends task instructions and traces to the selected provider, which may c
 - Generated files use UTF-8 with LF newlines for reproducible packages and hashes.
 - Verifier assertions run through the active interpreter (`sys.executable`), not a hard-coded `python3`.
 - Published insight hashes normalize line endings before comparison, avoiding false stale-base failures across platforms.
-- CI runs the suite on Linux and Windows across supported Python versions, plus Ruff and CodeQL.
-- The test suite uses local or in-memory fakes; it does not require Docker, network access, or provider credentials.
+- Engine-written JSON uses a same-directory temporary file, `fsync`, and `os.replace`; a `.helix.lock` enforces one local writer, and `helix workspace status` reports integrity issues without modifying state.
+- CI runs the suite on Linux and Windows across supported Python versions, plus Ruff, mypy, an 85% coverage floor, documentation link checks, dependency audit, SBOM generation, and CodeQL.
+- The default test suite uses local or in-memory fakes and requires neither Docker nor provider credentials. An opt-in Docker suite (`python -m pytest -m docker`) builds a minimal local image and verifies the worker and two-container oracle end to end; Linux CI runs it.
+- JSON, SQLite, package files, and Git refs are still not one transaction. The lock and recovery command reduce common failure modes but do not provide crash-consistent multi-store commits. See [state durability](docs/ATOMIC_STATE.md).
 
 ## Project status
 
@@ -257,11 +278,11 @@ The Phase 1 substrate and portions of Phases 2–7 exist as prototypes. HELIX do
 - automatic ecosystem scheduling and co-evolution;
 - production observability, access control, and cost enforcement.
 
-There is no claim that benchmark, safety, or latency targets have been met. Read the [feature-by-feature status and roadmap](docs/IMPLEMENTATION_STATUS.md) before adopting or extending HELIX.
+There is no claim that benchmark, safety, or latency targets have been met. The `benchmarks/` harness includes primitive microbenchmarks and a descriptive paired comparison with bootstrap intervals; neither establishes a research result nor a statistically significant improvement. Read the [feature-by-feature status and roadmap](docs/IMPLEMENTATION_STATUS.md) before adopting or extending HELIX.
 
 ## Contributing
 
-Contributions are welcome, especially failure-path tests, cross-platform fixes, documentation corrections, and isolation improvements. Please read [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). Security issues should follow [SECURITY.md](SECURITY.md), not a public issue.
+Contributions are welcome, especially failure-path tests, cross-platform fixes, documentation corrections, and isolation improvements. Please read [CONTRIBUTING.md](CONTRIBUTING.md), [GOVERNANCE.md](GOVERNANCE.md), the [release process](docs/RELEASING.md), and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). Usage questions belong in [SUPPORT.md](SUPPORT.md); security issues should follow [SECURITY.md](SECURITY.md), not a public issue.
 
 ## License
 

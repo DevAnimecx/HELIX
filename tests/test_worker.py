@@ -1,7 +1,16 @@
 import json
+import os
 
 import pytest
-from helix.worker import DockerWorker
+from helix.worker import DockerWorker, container_user
+
+
+def test_container_user_can_read_owner_only_files():
+    user = container_user()
+    if os.name == 'nt':
+        assert user == '65534:65534'
+    else:
+        assert user == f'{os.getuid()}:{os.getgid()}'
 
 
 def test_worker_fails_closed_if_docker_absent(monkeypatch, tmp_path):
@@ -30,6 +39,8 @@ def test_worker_security_flags_and_trace(monkeypatch, tmp_path):
     assert result['output'] == {'result': 'ok'}
     for flag in ['--network=none', '--read-only', '--cap-drop=ALL', '--pull=never']:
         assert flag in calls[0]
+    assert f'--user={container_user()}' in calls[0]
+    assert 'HOME=/tmp' in calls[0]
 
 
 def test_worker_assertions(monkeypatch):

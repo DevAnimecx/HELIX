@@ -19,14 +19,35 @@ from .meta_pipeline import FiveAgentAdapter
 from .verifier import oracle
 
 
+def _validate_task(task: Task) -> Task:
+    if not isinstance(task.instruction, str) or not task.instruction.strip():
+        raise ValueError('task instruction must be a nonempty string')
+    if not isinstance(task.inputs, dict):
+        raise ValueError('task inputs must be an object')
+    if not isinstance(task.oracle_test, str):
+        raise ValueError('task oracle_test must be a string')
+    if isinstance(task.timeout, bool) or not isinstance(task.timeout, int) or task.timeout < 1:
+        raise ValueError('task timeout must be a positive integer')
+    if not isinstance(task.tags, list) or any(not isinstance(tag, str) for tag in task.tags):
+        raise ValueError('task tags must be a list of strings')
+    return task
+
+
 def _load_tasks(path: Path) -> tuple[Task, list[Task]]:
     data = json.loads(path.read_text(encoding='utf-8'))
     if not isinstance(data, dict) or 'training' not in data or 'validation' not in data:
         raise ValueError('Tasks file must contain training and validation')
+    if not isinstance(data['training'], dict):
+        raise ValueError('training must be an object')
     if not isinstance(data['validation'], list) or not data['validation']:
         raise ValueError('validation must be a nonempty list')
-    training = Task(**data['training'])
-    validation = [Task(**item) for item in data['validation']]
+    if any(not isinstance(item, dict) for item in data['validation']):
+        raise ValueError('validation entries must be objects')
+    try:
+        training = _validate_task(Task(**data['training']))
+        validation = [_validate_task(Task(**item)) for item in data['validation']]
+    except TypeError as exc:
+        raise ValueError(f'Invalid task: {exc}') from exc
     return training, validation
 
 
