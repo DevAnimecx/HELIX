@@ -4,8 +4,16 @@ These are explicit, local Python workflows. They do not establish isolation, sch
 
 ```python
 from helix.workflows import (
-    crossover, immune_check, dream, wake, run_pair, run_in_environment,
-    adversarial_inputs, publish_insight, adopt_insight, output_preference,
+    crossover,
+    immune_check,
+    dream,
+    wake,
+    run_pair,
+    run_in_environment,
+    adversarial_inputs,
+    publish_insight,
+    adopt_insight,
+    output_preference,
 )
 ```
 

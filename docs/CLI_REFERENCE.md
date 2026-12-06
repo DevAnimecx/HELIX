@@ -106,3 +106,85 @@ Loads persisted assertion expressions and evaluates them in a fresh host subproc
 
 Assertions are trusted Python expressions over `inputs` and `output`. An empty assertion set is inconclusive and never counts as a pass. See [SKILL_GUIDE.md](SKILL_GUIDE.md#6-use-the-assertion-verifier).
 
+## `helix oracle`
+
+```bash
+helix oracle skills/NAME \
+  --input '{"text":"hello"}' \
+  --tests /absolute/path/to/private-tests \
+  --image your-local-image:tag \
+  --timeout 120
+```
+
+Runs a two-container Docker protocol:
+
+1. execute the skill in a network-disabled container without the hidden tests;
+2. grade the JSON output in a separate container that mounts the tests but not the skill.
+
+Prints `PASS` or `FAIL`. Infrastructure errors raise a handled error instead of a verdict. The oracle image must already exist locally and contain Python and pytest. Oracle tests must be outside the skill tree.
+
+Docker shares the host kernel and daemon; this protocol is defense-in-depth, not a hardened sandbox for malicious code.
+
+## `helix route`
+
+```bash
+helix route examples/routing/hierarchy.json --task "clean csv data"
+helix route examples/routing/hierarchy.json --task "clean csv data" --all
+```
+
+Loads a deterministic hierarchy and matches token triggers at each level. Without `--all`, prints the single deepest match or `null`. With `--all`, prints every matching skill route sorted deepest-first. Ambiguous deepest matches cause an error rather than an arbitrary choice.
+
+This router is not wired into execution; it selects declared skill references from data.
+
+## `helix branch`
+
+```bash
+helix branch init --repo skills
+helix branch commit --repo skills --name "initial skill"
+helix branch create --repo skills --name skill-NAME
+helix branch list --repo skills
+helix branch checkout --repo skills --name skill-NAME
+```
+
+A small Git helper rooted at `--repo` (default `.`). It commits all changes with a fixed local identity and manages ordinary Git branches. It is separate from the evolution engine's bare `history.git` snapshots and copied branch directories.
+
+## Python entry points
+
+| Command | Purpose |
+|---|---|
+| `helix` | Deterministic local CLI described above |
+| `helix-demo` | Offline end-to-end demonstration in a workspace |
+| `helix-live` | Experimental model-backed evolution with a Docker oracle |
+
+### `helix-demo`
+
+```bash
+helix-demo --workspace ./helix-demo-workspace
+```
+
+Runs the deterministic case-preservation demonstration: a buggy script is registered, evaluated, evolved once, and evaluated again. The demonstration oracle is local and visible; it is not isolated. Choose a fresh workspace directory.
+
+### `helix-live`
+
+```bash
+export HELIX_API_KEY='YOUR_KEY'
+export HELIX_MODEL='YOUR_MODEL'
+helix-live \
+  --skill skills/greeting \
+  --workspace ./helix-workspace \
+  --tasks examples/live/tasks.json \
+  --oracle-tests /absolute/path/to/private-tests \
+  --oracle-image your-local-image:tag \
+  --iterations 1 \
+  --acknowledge-host-code-execution
+```
+
+Requires `HELIX_API_KEY`, `HELIX_MODEL`, and optionally `HELIX_BASE_URL` (HTTPS, except loopback). `--acknowledge-host-code-execution` is mandatory because model-written candidates and assertions can execute outside Docker. `--max-model-requests` limits calls per run. `--max-reported-tokens` stops future calls after reported usage reaches the threshold but cannot cap a single call or enforce usage the provider omits.
+
+## Related documents
+
+- [Skill authoring guide](SKILL_GUIDE.md)
+- [Architecture](ARCHITECTURE.md)
+- [Ecosystem workflows](ECOSYSTEM.md)
+- [Implementation status](IMPLEMENTATION_STATUS.md)
+- [Security policy](../SECURITY.md)

@@ -11,7 +11,7 @@
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-3776ab.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-22c55e.svg)](LICENSE)
 
-**Created and maintained by [Adarsh Kushwah](https://github.com/DevAnimecx).**
+**This Is by Adarsh Kushwah.** Created and maintained by [Adarsh Kushwah](https://github.com/DevAnimecx).
 
 [Quick start](#quick-start) · [Analysis](docs/PROJECT_ANALYSIS.md) · [Skill guide](docs/SKILL_GUIDE.md) · [CLI reference](docs/CLI_REFERENCE.md) · [Architecture](docs/ARCHITECTURE.md) · [Roadmap](docs/IMPLEMENTATION_STATUS.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
