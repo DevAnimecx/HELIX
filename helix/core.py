@@ -35,7 +35,7 @@ def _subprocess_env() -> dict[str, str]:
 def _write_text(path: Path, content: str) -> None:
     """Write deterministic UTF-8/LF content for reproducible packages."""
 
-    atomic_write_text(path, content, newline='\n')
+    atomic_write_text(path, content, newline='\n', mode=0o644)
 
 
 @dataclass(frozen=True)

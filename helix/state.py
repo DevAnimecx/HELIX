@@ -40,37 +40,52 @@ def _fsync_directory(path: Path) -> None:
 
 
 def _create_temporary(destination: Path) -> tuple[int, str]:
-    """Create a unique same-directory temporary file with normal umask semantics."""
+    """Create a unique same-directory temporary file readable only by its owner."""
 
     for _ in range(100):
         candidate = destination.parent / f'.{destination.name}.{uuid.uuid4().hex}.tmp'
         try:
-            descriptor = os.open(candidate, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
+            descriptor = os.open(candidate, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         except FileExistsError:
             continue
         return descriptor, str(candidate)
     raise FileExistsError('Could not create a unique temporary file')
 
 
-def atomic_write_text(path: Path | str, content: str, *, newline: str = '\n') -> None:
+def atomic_write_text(
+    path: Path | str,
+    content: str,
+    *,
+    newline: str = '\n',
+    mode: int = 0o600,
+) -> None:
     """Write UTF-8 text through a same-directory temporary file and ``os.replace``.
 
     The temporary file is flushed and fsynced before replacement. Readers on the
     same filesystem see either the old file or the complete new file, never a
     partially written document. This does not provide a cross-file transaction.
+
+    New files use ``mode`` (owner-only by default). Replacing an existing file
+    preserves its permission bits except group/other write access. Package files
+    that an unprivileged Docker worker must read pass ``mode=0o644`` explicitly.
     """
 
+    if not isinstance(mode, int) or isinstance(mode, bool) or not 0 <= mode <= 0o777:
+        raise ValueError('mode must be an integer between 0 and 0o777')
     destination = Path(path)
     destination.parent.mkdir(parents=True, exist_ok=True)
     descriptor, temporary = _create_temporary(destination)
     try:
-        if os.name != 'nt':
-            with contextlib.suppress(FileNotFoundError):
-                os.chmod(temporary, stat.S_IMODE(destination.stat().st_mode))
         with os.fdopen(descriptor, 'w', encoding='utf-8', newline=newline) as handle:
             handle.write(content)
             handle.flush()
             os.fsync(handle.fileno())
+        if os.name != 'nt':
+            try:
+                target_mode = stat.S_IMODE(destination.stat().st_mode) & ~0o022
+            except FileNotFoundError:
+                target_mode = mode
+            os.chmod(temporary, target_mode)
         os.replace(temporary, destination)
         _fsync_directory(destination.parent)
     except BaseException:

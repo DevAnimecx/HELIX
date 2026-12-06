@@ -86,9 +86,9 @@ claims.
 - Validated live task fields and JSON failures before starting evolution.
 - Rejected malformed model JSON and out-of-budget candidate lists before they
   reach deterministic validation.
-- Preserved umask-friendly permissions for atomic writes and existing file
-  modes on replacement, so unprivileged Docker workers can read scaffolded
-  package files.
+- Write atomic temporary files as owner-only, preserve existing modes on
+  replacement without group/other write access, and mark scaffolded package
+  files `0644` so unprivileged Docker workers can read them.
 
 ## [0.1.0] - 2026-12-06
 

@@ -185,14 +185,24 @@ def test_atomic_write_failure_cleans_up_temporary_file(monkeypatch, tmp_path):
 
 
 @pytest.mark.skipif(os.name == 'nt', reason='POSIX permission semantics')
-def test_atomic_write_uses_umask_friendly_permissions(tmp_path):
+def test_atomic_write_defaults_to_owner_only_permissions(tmp_path):
     path = tmp_path / 'value.txt'
-    previous = os.umask(0o022)
-    try:
-        atomic_write_text(path, 'hello')
-    finally:
-        os.umask(previous)
+    atomic_write_text(path, 'hello')
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='POSIX permission semantics')
+def test_atomic_write_applies_explicit_mode(tmp_path):
+    path = tmp_path / 'value.txt'
+    atomic_write_text(path, 'hello', mode=0o644)
     assert stat.S_IMODE(path.stat().st_mode) == 0o644
+
+
+def test_atomic_write_rejects_invalid_mode(tmp_path):
+    with pytest.raises(ValueError, match='mode must be'):
+        atomic_write_text(tmp_path / 'value.txt', 'hello', mode=0o1000)
+    with pytest.raises(ValueError, match='mode must be'):
+        atomic_write_text(tmp_path / 'value.txt', 'hello', mode=True)
 
 
 @pytest.mark.skipif(os.name == 'nt', reason='POSIX permission semantics')
@@ -202,6 +212,9 @@ def test_atomic_write_preserves_existing_permissions(tmp_path):
     path.chmod(0o640)
     atomic_write_text(path, 'new')
     assert stat.S_IMODE(path.stat().st_mode) == 0o640
+    path.chmod(0o666)
+    atomic_write_text(path, 'newer')
+    assert stat.S_IMODE(path.stat().st_mode) == 0o644
 
 
 def test_lock_documents_handle_invalid_content(tmp_path):

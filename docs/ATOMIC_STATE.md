@@ -26,10 +26,11 @@ that construct `Memory`, `StrategyStore`, or `Registry` directly must close them
 `Helix` validates an existing `frontier.json` before opening its SQLite store, so
 invalid state does not leak a connection or hold the lock.
 
-New atomic replacements use normal umask-derived permissions, and replacing an
-existing file preserves its mode. This keeps scaffolded package files readable
-by the unprivileged Docker worker. Temporary files are created exclusively in
-the destination directory and are never world-writable.
+New atomic replacements default to owner-only `0600` permissions. Package files
+that the unprivileged Docker worker must read are written with `0644`, and
+replacing an existing file preserves its mode except group/other write access.
+Temporary files are created exclusively in the destination directory and are
+never world-writable.
 
 ## Workspace lock and recovery
 
