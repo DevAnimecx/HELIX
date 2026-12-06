@@ -15,21 +15,30 @@ harder to reproduce and could cause users to trust a corrupted workspace.
 
 Document and test the current behavior rather than claim more:
 
-- `frontier.json` is replaced atomically per file using a temporary sibling and
-  `os.replace`;
+- engine-written JSON (frontier, verifier state, package metadata, lineage,
+  crossover, merge, and insight records) is written through a same-directory
+  temporary file, flushed, `fsync`ed, and replaced with `os.replace`;
 - SQLite stores commit per operation and are closed through context managers;
-- branch packages, `.helix` metadata, verifier state, and the scaffold use
-  direct writes and are not crash-atomic;
-- the engine assumes a single writer and does not coordinate JSON, package
-  directories, SQLite, and Git refs in one transaction;
-- recovery is manual, and [ATOMIC_STATE.md](../ATOMIC_STATE.md) lists the exact
-  limits.
+- branch package trees are copied and written directly; a multi-file package
+  update is not one transaction;
+- the engine holds a best-effort `.helix.lock` for its lifetime and refuses a
+  second writer, but the lock does not coordinate machines or unreliable
+  network filesystems;
+- `helix workspace status` reports integrity issues read-only, and
+  `helix workspace recover --apply` removes temporary files and marks missing
+  or invalid branches without guessing at unreadable frontier JSON;
+- JSON, package directories, SQLite, and Git refs are still not coordinated in
+  one transaction;
+- recovery remains explicit, and [ATOMIC_STATE.md](../ATOMIC_STATE.md) lists the
+  exact limits.
 
 ## Consequences
 
 - The prototype remains simple and inspectable.
+- Readers no longer observe partially written engine JSON, and accidental
+  concurrent engines fail fast instead of silently overwriting each other.
 - Users must back up workspaces and validate retained packages after a crash.
-- Multi-process use is unsupported.
-- A production design needs a state manifest, locking, fsync/durability policy,
-  crash recovery, and cross-store consistency. Those are roadmap items, not
+- Multi-process and multi-machine use remain unsupported beyond the local lock.
+- A production design needs a state manifest, cross-store journal, checksums,
+  durable lock semantics, and automated recovery. Those are roadmap items, not
   present guarantees.

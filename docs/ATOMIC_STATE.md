@@ -9,46 +9,78 @@ best-effort writes for durability.
 
 | State | Location | Current behavior | Crash/concurrency limit |
 |---|---|---|---|
-| Frontier index | `frontier.json` under the workspace | Written to a sibling `.tmp` file, then `os.replace` | Atomic per file on one filesystem; no `fsync`; one writer assumed |
-| Branch packages | `packages/<branch>/` | Direct `shutil.copytree` and file writes | A crash can leave an incomplete branch directory |
-| Package metadata | `.helix/*.json` inside branches | Direct `write_text` | Not individually atomic; may be partial after a crash |
-| Verifier assertions | Caller-supplied `verifier.json` | Direct `write_text` | A crash during a write can truncate the file |
+| Frontier index | `frontier.json` under the workspace | Serialized to a same-directory temporary file, flushed, `fsync`ed, then `os.replace` | Atomic per file on one filesystem; no cross-file transaction |
+| Branch packages | `branches/<branch>/` | Direct `shutil.copytree` and file writes | A crash can leave an incomplete branch directory |
+| Package metadata | `.helix/*.json` inside branches | Fsynced atomic replacement for engine-written JSON | A multi-file update is still not one transaction |
+| Verifier assertions | Caller-supplied `verifier.json` | Fsynced atomic replacement | The surrounding assertion set can still span several writes |
 | Diagnosis memory | `memory.sqlite` | SQLite connection, explicit commit per operation | Per-database transaction; no cross-database transaction |
 | Strategy library | `strategies.sqlite` | SQLite connection, explicit commit per operation | Per-database transaction; no cross-database transaction |
 | Ecosystem registry | `registry.sqlite` | SQLite connection, explicit commit per operation | Per-database transaction; no cross-database transaction |
 | Git snapshots | `history.git` (bare repository) | One commit and one ref update per snapshot | Git refs are updated atomically per ref; package files, JSON, and refs are not coordinated |
+| Workspace lock | `.helix.lock` under the workspace | Exclusive file creation with PID, token, host, and timestamp | Best-effort single-writer guard, not a security boundary; stale files require explicit recovery |
 | Skill scaffold | Output skill directory | Direct creation and writes | A failure can leave a partial scaffold; remove it before retrying |
 
 Tests use context managers for `Memory` and `StrategyStore`; `Helix` closes its
-strategy store in `close()`/`__exit__`. Callers that construct `Memory`,
-`StrategyStore`, or `Registry` directly must close them. `Helix` validates an
-existing `frontier.json` before opening its SQLite store, so invalid state does
-not leak a connection.
+strategy store and releases the workspace lock in `close()`/`__exit__`. Callers
+that construct `Memory`, `StrategyStore`, or `Registry` directly must close them.
+`Helix` validates an existing `frontier.json` before opening its SQLite store, so
+invalid state does not leak a connection or hold the lock.
+
+## Workspace lock and recovery
+
+`Helix` acquires `.helix.lock` by default. A second engine pointed at the same
+workspace raises `WorkspaceLocked` instead of overwriting frontier state.
+`lock_workspace=False` exists for read-only or single-process test setups; it
+does not make concurrent writers safe.
+
+`helix workspace status PATH` reports, without modifying anything:
+
+- whether the lock exists and whether its recorded PID appears alive;
+- whether `frontier.json` parses and how many branches it lists;
+- whether each branch directory exists and passes package validation;
+- leftover `*.tmp` files and a `history.git` presence check.
+
+`helix workspace recover PATH --apply` removes leftover temporary files and
+marks branches whose directories are missing as `missing` (or whose packages no
+longer validate as `invalid`). It does not rewrite invalid frontier JSON, invent
+branch entries, or repair SQLite/Git state. A live lock blocks recovery; a lock
+whose recorded process is gone requires `--break-stale-lock`. PID reuse means
+the stale check is diagnostic, not authoritative.
 
 ## What is not guaranteed
 
 - **No global transaction.** Accepting a candidate can update a package
   directory, `.helix` metadata, SQLite strategy rows, `frontier.json`, and Git
   refs in sequence. A crash between steps can leave them inconsistent.
-- **No `fsync`.** `os.replace` atomicity protects readers from a partially
-  written JSON document, but it does not guarantee that the result survives an
-  operating-system or power failure.
-- **No multi-process locking.** The evolution engine assumes a single writer.
-  Two processes sharing a workspace can overwrite each other's frontier state.
-- **No automatic repair.** There is no recovery daemon, journal replay, or
-  state manifest. Recovery is manual and best-effort.
+- **No cross-file atomicity.** Each JSON document is replaced atomically, but a
+  group of related documents is not. A crash after the first successful write
+  can leave a mix of old and new records.
+- **No power-loss guarantee on every platform.** Writes are flushed and
+  `fsync`ed before replacement, and directories are fsynced on POSIX where
+  supported. Storage hardware, filesystems, and Windows semantics can still
+  lose recently acknowledged data.
+- **No distributed lock.** The lock is local-file based. It does not coordinate
+  machines, containers, or network filesystems with unreliable exclusive-create
+  semantics.
+- **No automatic repair.** There is no recovery daemon, journal replay, or state
+  manifest. `workspace recover` is an explicit, conservative command.
+- **No transactional Git/package coupling.** A Git snapshot can exist for a
+  branch directory that was later modified or removed.
 
 ## Recovery guidance
 
 1. Stop the process and preserve logs before retrying.
-2. Treat the workspace as untrusted; do not execute a branch whose files look
-   incomplete.
-3. Validate retained packages with `helix validate` and re-run their tests.
-4. Remove only the clearly incomplete staging or branch directory you intended
-   to abandon. Keep a backup of `frontier.json` and SQLite files first.
-5. If the frontier index is unreadable, restore a known-good copy rather than
-  guessing at branch state.
+2. Run `helix workspace status PATH` and treat the workspace as untrusted.
+3. Do not execute a branch whose files look incomplete.
+4. Run `helix workspace recover PATH --apply` to clear temporary files and mark
+   obviously missing branches. Use `--break-stale-lock` only after confirming the
+   recorded owner is gone.
+5. Validate retained packages with `helix validate` and re-run their tests.
+6. If the frontier index is unreadable, restore a known-good copy rather than
+   guessing at branch state. Keep a backup of `frontier.json` and SQLite files
+   first.
 
-Durable transactions, locking, checksums, and recovery tooling remain roadmap
-work, not current behavior. See [Implementation status](IMPLEMENTATION_STATUS.md)
-and [ADR 0004](adr/0004-best-effort-state.md).
+Full cross-store transactions, checksums, and a write-ahead journal remain
+roadmap work, not current behavior. See
+[Implementation status](IMPLEMENTATION_STATUS.md) and
+[ADR 0004](adr/0004-best-effort-state.md).

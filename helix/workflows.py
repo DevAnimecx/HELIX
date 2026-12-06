@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import copy
 import hashlib
-import json
 import shutil
 import tempfile
 from pathlib import Path
@@ -17,6 +16,7 @@ from typing import Any
 from .core import execute, validate_package
 from .ecosystem import Registry, crossover_instructions, resolve_environment, validate_contract
 from .evolution import Candidate, Helix, Task
+from .state import atomic_write_json
 
 
 def _content_digest(content: str) -> str:
@@ -86,18 +86,14 @@ async def crossover(
             return {'accepted': False, 'scores': [before_a, before_b, after], 'branch': None}
         child = engine._spawn(a, staged, candidate)
         child.validation = after
-        (Path(child.path) / '.helix' / 'crossover.json').write_text(
-            json.dumps(
-                {
-                    'parent_a': a.name,
-                    'parent_b': b.name,
-                    'take_b': sorted(take_b),
-                    'scores': [before_a, before_b, after],
-                },
-                indent=2,
-            ),
-            encoding='utf-8',
-            newline='\n',
+        atomic_write_json(
+            Path(child.path) / '.helix' / 'crossover.json',
+            {
+                'parent_a': a.name,
+                'parent_b': b.name,
+                'take_b': sorted(take_b),
+                'scores': [before_a, before_b, after],
+            },
         )
         engine._score_frontier()
         engine._prune_frontier(protect=child.name)
@@ -168,8 +164,7 @@ def run_pair(engine: Helix, branch_a: str, branch_b: str, task_input: dict, cont
     """Run producer then consumer only when producer output meets the contract."""
 
     a, b = engine._branch(branch_a), engine._branch(branch_b)
-    runner = engine.worker.execute if engine.worker else execute
-    first = runner(Path(a.path), task_input, min(30, engine.config.timeout))
+    first = engine._execute(Path(a.path), task_input, min(30, engine.config.timeout))
     if first['returncode'] != 0 or not isinstance(first['output'], dict):
         return {'passed': False, 'stage': 'producer', 'producer': first}
     errors = validate_contract(first['output'], contract)
@@ -180,7 +175,7 @@ def run_pair(engine: Helix, branch_a: str, branch_b: str, task_input: dict, cont
             'errors': errors,
             'producer': first,
         }
-    second = runner(Path(b.path), first['output'], min(30, engine.config.timeout))
+    second = engine._execute(Path(b.path), first['output'], min(30, engine.config.timeout))
     return {
         'passed': second['returncode'] == 0 and second['output'] is not None,
         'stage': 'consumer',
@@ -312,10 +307,9 @@ async def adopt_insight(
             return {'accepted': False, 'before': before, 'after': after, 'branch': None}
         child = engine._spawn(branch, staged, candidate)
         child.validation = after
-        (Path(child.path) / '.helix' / 'insight.json').write_text(
-            json.dumps({'source': event['branch'], 'event_seq': event_seq}),
-            encoding='utf-8',
-            newline='\n',
+        atomic_write_json(
+            Path(child.path) / '.helix' / 'insight.json',
+            {'source': event['branch'], 'event_seq': event_seq},
         )
         engine._score_frontier()
         engine._prune_frontier(protect=child.name)

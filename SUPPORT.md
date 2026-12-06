@@ -28,8 +28,8 @@ time.
 
 | Version | Support |
 |---|---|
-| `0.2.x` | Best-effort fixes and documentation corrections |
-| `0.1.x` | Superseded; upgrade before reporting |
+| `0.1.1` | Best-effort fixes and documentation corrections |
+| `0.1.0` | Superseded; upgrade before reporting |
 | Unversioned snapshots | Not supported |
 
 ## Scope

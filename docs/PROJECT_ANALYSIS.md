@@ -1,7 +1,7 @@
 # Project analysis: HELIX
 
 **Author:** Adarsh Kushwah<br>
-**Reviewed version:** 0.2.0 (December 2026)<br>
+**Reviewed version:** 0.1.1 (December 2026)<br>
 **Scope:** repository structure, architecture, correctness, cross-platform behavior, packaging, tests, documentation, CI, and remaining research risks.
 
 This is an engineering review of the prototype as committed. It is not an independent security audit or a benchmark.
@@ -28,17 +28,21 @@ The repository is a **credible research substrate**, not a production autonomous
 | CI | Linux + Windows, Python 3.12/3.13/3.14, Ruff, packaging, CodeQL |
 | Tests | 76 tests at the v0.1.0 baseline, including regression coverage for Unicode, CRLF hashes, CLI, and packaging |
 
-### v0.2.0 hardening pass
+### v0.1.1 hardening pass
 
 | Area | Change |
 |---|---|
-| State | SQLite stores are context managers; invalid frontier state no longer opens a strategy store |
+| State | Fsynced atomic writes for JSON, a workspace single-writer lock, integrity inspection, and opt-in recovery |
+| Routing | Deterministic hierarchy selects the starting branch in `Helix.evolve`; ambiguous routes raise |
+| Environment | Typed context is injected into execution and the oracle under a reserved input key |
+| Adapters | Explicit response schemas, candidate-budget enforcement, and bounded transient retries |
+| State cleanup | SQLite stores are context managers; invalid frontier state no longer opens a strategy store |
 | Typing | `py.typed`, mypy configuration, and a clean type check |
-| Tests | Live-command, console-entrypoint, property-based, and opt-in Docker E2E coverage |
-| Coverage | 85% enforced floor (measured 86.9% at this review) |
+| Tests | State/recovery, routing/environment, adapter-schema, paired-statistics, live-command, console-entrypoint, property-based, and opt-in Docker E2E coverage |
+| Coverage | 85% enforced floor (measured 87.3% at this review) |
 | CI | mypy, coverage, Docker E2E, docs links, pip-audit, SBOM, SHA-pinned actions, pinned Ruff |
 | Documentation | ADRs, state-durability reference, support and governance policies, link checker |
-| Benchmarks | Deterministic primitive microbenchmarks; no evolution-strategy comparison |
+| Benchmarks | Deterministic primitive microbenchmarks plus a descriptive paired harness with bootstrap intervals and cost/latency reporting; no evolution-strategy significance claim |
 
 ## 2. Architecture assessment
 
@@ -217,7 +221,7 @@ The main documentation risk is **drift** between the roadmap/status table and th
 
 1. Create a final held-out set that is never used for selection.
 2. Add reproducible paired benchmarks, confidence intervals, and cost/latency reporting.
-3. Add property-based tests for the parser, conditions, contracts, routing, and path checks. (v0.2.0 covers conditions, contracts, parsing, routing tokens, budgets, and Pareto selection; path-check properties remain open.)
+3. Add property-based tests for the parser, conditions, contracts, routing, and path checks. (v0.1.1 covers conditions, contracts, parsing, routing tokens, budgets, and Pareto selection; path-check properties remain open.)
 4. Test concurrency, cancellation, and partial-failure recovery.
 
 ### P2 — maintainability
@@ -260,4 +264,4 @@ helix-demo --workspace ./helix-demo-workspace
 
 ## 9. Conclusion
 
-HELIX is a thoughtful, well-scoped prototype with an honest security posture and a useful set of deterministic primitives. The v0.2.0 pass adds type checking, a coverage floor, property-based tests, real Docker protocol tests on Linux CI, and explicit state-durability documentation without turning limitations into marketing claims. The central research claims still require independent evaluation and a real isolation boundary; until then, the project should remain explicitly experimental.
+HELIX is a thoughtful, well-scoped prototype with an honest security posture and a useful set of deterministic primitives. The v0.1.1 pass adds atomic JSON writes, a workspace lock and recovery command, engine-level routing and environment context, adapter response schemas and bounded retries, type checking, a coverage floor, property-based tests, real Docker protocol tests on Linux CI, and explicit state-durability documentation without turning limitations into marketing claims. The central research claims still require independent evaluation and a real isolation boundary; until then, the project should remain explicitly experimental.

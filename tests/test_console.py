@@ -34,13 +34,13 @@ def test_module_entrypoint_starts_cli(monkeypatch, capsys):
     with pytest.raises(SystemExit) as exc:
         runpy.run_module('helix', run_name='__main__')
     assert exc.value.code == 0
-    assert 'helix 0.2.0' in capsys.readouterr().out
+    assert 'helix 0.1.1' in capsys.readouterr().out
 
 
 def test_module_cli_version():
     result = _run([sys.executable, '-m', 'helix', '--version'])
     assert result.returncode == 0
-    assert 'helix 0.2.0' in result.stdout
+    assert 'helix 0.1.1' in result.stdout
 
 
 def test_installed_console_scripts():
@@ -52,7 +52,7 @@ def test_installed_console_scripts():
 
     version = _run([helix, '--version'])
     assert version.returncode == 0
-    assert 'helix 0.2.0' in version.stdout
+    assert 'helix 0.1.1' in version.stdout
 
     help_live = _run([live, '--help'])
     assert help_live.returncode == 0

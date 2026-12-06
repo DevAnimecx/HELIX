@@ -16,6 +16,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from .state import atomic_write_text
+
 INSTRUCTION_ID = re.compile(r'^INSTR-([a-z0-9][a-z0-9_-]*)-(\d{3,})$')
 SKILL_NAME = re.compile(r'^[a-z][a-z0-9_-]*$')
 
@@ -33,7 +35,7 @@ def _subprocess_env() -> dict[str, str]:
 def _write_text(path: Path, content: str) -> None:
     """Write deterministic UTF-8/LF content for reproducible packages."""
 
-    path.write_text(content, encoding='utf-8', newline='\n')
+    atomic_write_text(path, content, newline='\n')
 
 
 @dataclass(frozen=True)

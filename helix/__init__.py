@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-__version__ = '0.2.0'
+__version__ = '0.1.1'
 
 from .conditions import evaluate_activations, evaluate_condition
 from .core import (
@@ -35,7 +35,16 @@ from .evolution import (
     Task,
 )
 from .routing import Hierarchy, Route
+from .schemas import AdapterResponseError
 from .selection import allocate_budget, is_plateaued, pareto_front
+from .state import (
+    WorkspaceLock,
+    WorkspaceLocked,
+    atomic_write_json,
+    atomic_write_text,
+    inspect_workspace,
+    recover_workspace,
+)
 from .verifier import Verifier, oracle
 from .workflows import (
     adopt_insight,
@@ -52,6 +61,7 @@ from .workflows import (
 
 __all__ = [
     'Adapter',
+    'AdapterResponseError',
     'Branch',
     'Branches',
     'Candidate',
@@ -68,10 +78,14 @@ __all__ = [
     'StrategyStore',
     'Task',
     'Verifier',
+    'WorkspaceLock',
+    'WorkspaceLocked',
     '__version__',
     'adopt_insight',
     'adversarial_inputs',
     'allocate_budget',
+    'atomic_write_json',
+    'atomic_write_text',
     'create_skill',
     'crossover',
     'crossover_instructions',
@@ -80,6 +94,7 @@ __all__ = [
     'evaluate_condition',
     'execute',
     'immune_check',
+    'inspect_workspace',
     'introspect',
     'is_plateaued',
     'judge',
@@ -89,6 +104,7 @@ __all__ = [
     'parse_skill',
     'propose',
     'publish_insight',
+    'recover_workspace',
     'resolve_environment',
     'run_in_environment',
     'run_pair',

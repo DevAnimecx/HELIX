@@ -23,7 +23,7 @@ from helix.workflows import (
 
 ## Pathogen checks
 
-`Registry.add_pathogen(tag, conditions, test_expression, evidence)` stores a signature and Python assertion expression. `immune_check(engine, registry, task, output)` runs matching assertions through the configured worker and refuses to execute them without a worker. To check before each training oracle call, set `HelixConfig(immune_registry='/path/to/registry.sqlite', worker_image='your-image')`. Matching uses exact values, not semantic pattern discovery; the check is informational and does not automatically repair or block a candidate. Registry contents and assertions must still be trusted. Docker worker behavior has not been tested against a live daemon here.
+`Registry.add_pathogen(tag, conditions, test_expression, evidence)` stores a signature and Python assertion expression. `immune_check(engine, registry, task, output)` runs matching assertions through the configured worker and refuses to execute them without a worker. To check before each training oracle call, set `HelixConfig(immune_registry='/path/to/registry.sqlite', worker_image='your-image')`. Matching uses exact values, not semantic pattern discovery; the check is informational and does not automatically repair or block a candidate. Registry contents and assertions must still be trusted. Linux CI exercises the Docker worker protocol with a disposable image, but it remains defense-in-depth rather than a hardened sandbox.
 
 ## Offline staging (dream / wake)
 
@@ -33,7 +33,7 @@ from helix.workflows import (
 
 `run_pair(engine, producer, consumer, input, contract)` runs the producer, validates its output against a small JSON-like contract, and only then runs the consumer. It checks interface compatibility but does not co-evolve or automatically adapt either skill.
 
-`run_in_environment(engine, branch, inputs, base, environments, name, allowed)` injects typed parameters under `_helix_context` in the JSON input. The skill must explicitly read those parameters. It does not change an EARS instruction or automatically integrate context into `Helix.evolve`.
+`run_in_environment(engine, branch, inputs, base, environments, name, allowed)` injects typed parameters under `_helix_context` in the JSON input. The skill must explicitly read those parameters. For the evolution loop, `HelixConfig(environment_name=..., environment_base=..., environment_overrides=..., environment_types=...)` injects the same context into branch execution and oracle tasks. It does not change an EARS instruction or search for environment settings automatically.
 
 ## Adversarial input suggestions
 

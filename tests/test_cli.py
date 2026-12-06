@@ -5,13 +5,14 @@ from pathlib import Path
 import pytest
 from helix.cli import main
 from helix.core import create_skill
+from helix.evolution import Helix, HelixConfig
 
 
 def test_version(capsys):
     with pytest.raises(SystemExit) as exc:
         main(['--version'])
     assert exc.value.code == 0
-    assert '0.2.0' in capsys.readouterr().out
+    assert '0.1.1' in capsys.readouterr().out
 
 
 def test_create_validate_run_and_test(tmp_path, capsys):
@@ -130,3 +131,110 @@ def test_verify_cli(tmp_path, capsys):
 def test_package_path_is_not_shadowed(tmp_path):
     package = create_skill(tmp_path, 'demo')
     assert Path(package).name == 'demo'
+
+
+def test_workspace_status_recover_and_unlock(tmp_path, capsys):
+    package = create_skill(tmp_path, 'demo')
+    root = tmp_path / 'workspace'
+    with Helix(HelixConfig(root=root)) as engine:
+        branch = engine.register(package, 'demo-root')
+    branch_path = Path(branch.path)
+    branch_path.rename(tmp_path / 'removed-branch')
+
+    assert main(['workspace', 'status', str(root)]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert any(issue['code'] == 'branch_missing' for issue in report['issues'])
+
+    assert main(['workspace', 'recover', str(root), '--apply']) == 0
+    recovered = json.loads(capsys.readouterr().out)
+    assert recovered['applied'] is True
+    assert any('marked branch' in action for action in recovered['actions'])
+
+    (root / '.helix.lock').write_text(
+        json.dumps({'pid': 2**31 - 1, 'token': 'stale'}), encoding='utf-8'
+    )
+    assert main(['workspace', 'unlock', str(root)]) == 0
+    assert json.loads(capsys.readouterr().out)['removed'] is True
+
+
+def test_ecosystem_stress_and_preference_cli(capsys):
+    assert main(['ecosystem', 'stress', '--input', '{"text":"Hi"}', '--max-cases', '2']) == 0
+    assert json.loads(capsys.readouterr().out) == [{'text': ''}, {'text': 'HI'}]
+
+    assert (
+        main(
+            [
+                'ecosystem',
+                'preference',
+                '--feedback',
+                'more_detail',
+                '--feedback',
+                'more_detail',
+                '--opt-in',
+            ]
+        )
+        == 0
+    )
+    assert json.loads(capsys.readouterr().out) == 'detailed'
+
+
+def test_ecosystem_pair_and_environment_cli(tmp_path, capsys):
+    package = create_skill(tmp_path, 'demo')
+    root = tmp_path / 'workspace'
+    with Helix(HelixConfig(root=root)) as engine:
+        engine.register(package, 'a')
+        engine.register(package, 'b')
+
+    contract = {
+        'type': 'object',
+        'required': ['result'],
+        'properties': {'result': {'type': 'string'}},
+    }
+    assert (
+        main(
+            [
+                'ecosystem',
+                'pair',
+                '--workspace',
+                str(root),
+                '--producer',
+                'a',
+                '--consumer',
+                'b',
+                '--input',
+                '{"text":"hi"}',
+                '--contract',
+                json.dumps(contract),
+            ]
+        )
+        == 0
+    )
+    pair_result = json.loads(capsys.readouterr().out)
+    assert pair_result['passed'] is True
+    assert pair_result['producer']['output'] == {'result': 'hi'}
+
+    assert (
+        main(
+            [
+                'ecosystem',
+                'environment',
+                '--workspace',
+                str(root),
+                '--branch',
+                'a',
+                '--input',
+                '{"text":"hi"}',
+                '--base',
+                '{"threshold":5}',
+                '--environments',
+                '{"production":{"threshold":50}}',
+                '--name',
+                'production',
+                '--types',
+                '{"threshold":"integer"}',
+            ]
+        )
+        == 0
+    )
+    trace = json.loads(capsys.readouterr().out)
+    assert trace['input']['_helix_context']['parameters']['threshold'] == 50

@@ -14,7 +14,18 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+from . import __version__
 from .evolution import Candidate, Task
+from .schemas import (
+    validate_assertions_payload,
+    validate_candidates_payload,
+    validate_labels_payload,
+    validate_meta_candidates_payload,
+)
+
+
+class _TransientModelError(RuntimeError):
+    """Internal marker for a retryable provider or transport failure."""
 
 
 class OpenAIAdapter:
@@ -29,6 +40,8 @@ class OpenAIAdapter:
         max_requests: int | None = None,
         max_reported_tokens: int | None = None,
         event_path: Path | str | None = None,
+        max_retries: int = 2,
+        retry_backoff: float = 0.5,
     ):
         self.api_key = api_key or os.environ.get('HELIX_API_KEY')
         self.base_url = (
@@ -44,8 +57,14 @@ class OpenAIAdapter:
             isinstance(max_reported_tokens, bool) or max_reported_tokens < 1
         ):
             raise ValueError('max_reported_tokens must be positive')
+        if isinstance(max_retries, bool) or not isinstance(max_retries, int) or max_retries < 0:
+            raise ValueError('max_retries must be a non-negative integer')
+        if retry_backoff < 0:
+            raise ValueError('retry_backoff must be non-negative')
         self.max_requests = max_requests
         self.max_reported_tokens = max_reported_tokens
+        self.max_retries = max_retries
+        self.retry_backoff = retry_backoff
         self.requests = 0
         self.prompt_tokens = 0
         self.completion_tokens = 0
@@ -59,6 +78,26 @@ class OpenAIAdapter:
             raise ValueError('API URL must use HTTPS (except local endpoints)')
 
     def _call(self, role: str, data: dict) -> dict:
+        """Call the provider with bounded retries for transient failures.
+
+        Request and reported-token budgets are checked before every attempt.
+        Malformed JSON, authentication errors, and other non-transient failures
+        are not retried.
+        """
+
+        attempts = self.max_retries + 1
+        for attempt in range(attempts):
+            try:
+                return self._call_once(role, data)
+            except _TransientModelError as exc:
+                if attempt + 1 >= attempts:
+                    raise RuntimeError(
+                        f'LLM request failed after {attempts} attempt(s): {exc}'
+                    ) from exc
+                time.sleep(self.retry_backoff * (2**attempt))
+        raise RuntimeError('LLM request failed without an attempt')  # pragma: no cover
+
+    def _call_once(self, role: str, data: dict) -> dict:
         if self.max_requests is not None and self.requests >= self.max_requests:
             raise RuntimeError('Model request budget exhausted')
         if (
@@ -92,18 +131,22 @@ class OpenAIAdapter:
             headers={
                 'Content-Type': 'application/json',
                 'Authorization': f'Bearer {api_key}',
-                'User-Agent': 'helix-skills/0.2.0',
+                'User-Agent': f'helix-skills/{__version__}',
             },
             method='POST',
         )
         try:
             with urllib.request.urlopen(request, timeout=self.timeout) as response:
                 raw = json.load(response)
+            if not isinstance(raw, dict):
+                raise ValueError('Provider response must be a JSON object')
             usage = raw.get('usage')
             if (
                 isinstance(usage, dict)
                 and isinstance(usage.get('prompt_tokens'), int)
+                and not isinstance(usage.get('prompt_tokens'), bool)
                 and isinstance(usage.get('completion_tokens'), int)
+                and not isinstance(usage.get('completion_tokens'), bool)
             ):
                 self.prompt_tokens += max(0, usage['prompt_tokens'])
                 self.completion_tokens += max(0, usage['completion_tokens'])
@@ -132,14 +175,14 @@ class OpenAIAdapter:
             if not isinstance(result, dict):
                 raise ValueError('Agent returned non-object JSON')
             return result
-        except (
-            urllib.error.URLError,
-            KeyError,
-            IndexError,
-            TypeError,
-            json.JSONDecodeError,
-        ) as exc:
-            raise RuntimeError(f'LLM request failed: {type(exc).__name__}') from exc
+        except urllib.error.HTTPError as exc:
+            if exc.code in {429, 500, 502, 503, 504}:
+                raise _TransientModelError(f'HTTP {exc.code}') from exc
+            raise RuntimeError(f'LLM request failed: HTTP {exc.code}') from exc
+        except (urllib.error.URLError, TimeoutError) as exc:
+            raise _TransientModelError(f'transport error: {type(exc).__name__}') from exc
+        except (KeyError, IndexError, TypeError, ValueError, AttributeError) as exc:
+            raise RuntimeError(f'LLM response failed validation: {type(exc).__name__}') from exc
 
     @staticmethod
     def _task(task: Task) -> dict:
@@ -167,7 +210,7 @@ class OpenAIAdapter:
             '{"labels": {"instruction_id": {"label": "...", "evidence": "..."}}}.',
             data,
         )
-        return result.get('labels', {})
+        return validate_labels_payload(result)
 
     def candidates(
         self,
@@ -205,17 +248,15 @@ class OpenAIAdapter:
                 'K': k,
             },
         )
-        items = result.get('candidates', [])
-        if not isinstance(items, list):
-            raise ValueError('Invalid candidates response')
+        items = validate_candidates_payload(result, k)
         return [
             Candidate(
                 item['target_file'],
                 item['content'],
                 item['evidence_refs'],
-                item.get('rationale', ''),
+                item['rationale'],
             )
-            for item in items[:k]
+            for item in items
         ]
 
     def assertions(self, task: Task, trace: dict, prior: list[dict]) -> list[dict]:
@@ -225,7 +266,7 @@ class OpenAIAdapter:
             '"expression":"..."}]}; return empty array if evidence is insufficient.',
             {'task': self._task(task), 'output': trace.get('output'), 'prior_assertions': prior},
         )
-        return result.get('assertions', [])
+        return validate_assertions_payload(result)
 
     def meta_candidates(self, history: list[dict], package: Path, k: int) -> list[Candidate]:
         # History may contain binary verdicts but never ground-truth test contents.
@@ -240,13 +281,13 @@ class OpenAIAdapter:
             'edits if unsupported.',
             {'history': history, 'files': files, 'K': k},
         )
-        items = result.get('candidates', [])
+        items = validate_meta_candidates_payload(result, k)
         return [
             Candidate(
                 item['target_file'],
                 item['content'],
                 item['evidence_refs'],
-                item.get('rationale', ''),
+                item['rationale'],
             )
-            for item in items[:k]
+            for item in items
         ]

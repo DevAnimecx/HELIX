@@ -51,7 +51,7 @@ def test_benchmark_cli_emits_machine_readable_results():
     )
     assert result.returncode == 0, result.stderr
     payload = json.loads(result.stdout)
-    assert payload['helix_version'] == '0.2.0'
+    assert payload['helix_version'] == '0.1.1'
     assert payload['iterations'] == 1
     assert set(payload['benchmarks']) >= {
         'condition_evaluation',

@@ -6,8 +6,8 @@ HELIX is a **research prototype**, not a secure autonomous-agent runtime or a ha
 
 | Version | Supported |
 |---|---|
-| `0.2.x` | Security fixes on a best-effort basis |
-| `0.1.x` | Superseded; upgrade before reporting |
+| `0.1.1` | Security fixes on a best-effort basis |
+| `0.1.0` | Superseded; upgrade before reporting |
 | Older / unversioned snapshots | Not supported |
 
 ## Reporting a vulnerability
@@ -33,7 +33,7 @@ There is no bug bounty or guaranteed response SLA. Reports will be acknowledged 
 - **Secrets can leak through traces.** Inputs, outputs, logs, branch histories, provider payloads, and SQLite state may contain sensitive data. Do not use production credentials or private data.
 - **No strong spending cap.** `--max-reported-tokens` checks reported usage between calls; it cannot prevent a single oversized call or enforce a cap when a provider omits usage.
 - **No production controls.** There is no access control, audit trail, secret vault, multi-tenant isolation, incident-response process, or independent security review.
-- **Best-effort state.** `frontier.json`, SQLite stores, branch packages, verifier state, and Git refs are not one transaction. A crash or a second writer can leave a workspace inconsistent. See [state durability](docs/ATOMIC_STATE.md).
+- **Best-effort state.** Engine-written JSON is replaced atomically per file and a local workspace lock enforces one writer, but `frontier.json`, SQLite stores, branch packages, verifier state, and Git refs are not one transaction. A crash, a forced unlock, or a writer that bypasses the lock can leave a workspace inconsistent. See [state durability](docs/ATOMIC_STATE.md).
 
 ## Hardening guidance
 
