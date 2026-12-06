@@ -268,7 +268,7 @@ There is no claim that benchmark, safety, or latency targets have been met. The 
 
 ## Contributing
 
-Contributions are welcome, especially failure-path tests, cross-platform fixes, documentation corrections, and isolation improvements. Please read [CONTRIBUTING.md](CONTRIBUTING.md), [GOVERNANCE.md](GOVERNANCE.md), and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). Usage questions belong in [SUPPORT.md](SUPPORT.md); security issues should follow [SECURITY.md](SECURITY.md), not a public issue.
+Contributions are welcome, especially failure-path tests, cross-platform fixes, documentation corrections, and isolation improvements. Please read [CONTRIBUTING.md](CONTRIBUTING.md), [GOVERNANCE.md](GOVERNANCE.md), the [release process](docs/RELEASING.md), and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). Usage questions belong in [SUPPORT.md](SUPPORT.md); security issues should follow [SECURITY.md](SECURITY.md), not a public issue.
 
 ## License
 

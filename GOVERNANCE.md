@@ -39,7 +39,8 @@ for the quality gate. A contribution is accepted when:
 - Versions follow semantic versioning for a `0.x` research project. Minor
   releases may include breaking changes; they are called out in the changelog.
 - Releases are cut from `main` after required checks pass, tagged, and published
-  with built distributions and checksums.
+  with built distributions and checksums. The full checklist is in
+  [docs/RELEASING.md](docs/RELEASING.md).
 - `main` is protected. The launch baseline (`v0.1.0`) is preserved as a tag.
 - Release cadence is best-effort and depends on reviewed changes.
 

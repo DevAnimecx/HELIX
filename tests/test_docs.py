@@ -23,6 +23,7 @@ def test_governance_and_research_documents_exist():
         'SUPPORT.md',
         'GOVERNANCE.md',
         'docs/ATOMIC_STATE.md',
+        'docs/RELEASING.md',
         'docs/adr/README.md',
         'docs/adr/0001-research-prototype-boundaries.md',
         'docs/adr/0002-evidence-and-verdict-separation.md',
