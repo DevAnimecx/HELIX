@@ -11,7 +11,7 @@ def test_version(capsys):
     with pytest.raises(SystemExit) as exc:
         main(['--version'])
     assert exc.value.code == 0
-    assert '0.1.0' in capsys.readouterr().out
+    assert '0.2.0' in capsys.readouterr().out
 
 
 def test_create_validate_run_and_test(tmp_path, capsys):

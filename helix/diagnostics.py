@@ -85,6 +85,12 @@ class Memory:
     def close(self) -> None:
         self.db.close()
 
+    def __enter__(self) -> Memory:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
 
 def propose(
     instructions: list[Instruction], labels: dict, output_wrong: bool = False

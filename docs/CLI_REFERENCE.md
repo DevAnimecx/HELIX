@@ -187,4 +187,5 @@ Requires `HELIX_API_KEY`, `HELIX_MODEL`, and optionally `HELIX_BASE_URL` (HTTPS,
 - [Architecture](ARCHITECTURE.md)
 - [Ecosystem workflows](ECOSYSTEM.md)
 - [Implementation status](IMPLEMENTATION_STATUS.md)
+- [State durability](ATOMIC_STATE.md)
 - [Security policy](../SECURITY.md)

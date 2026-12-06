@@ -6,7 +6,7 @@ abstract: >-
   behavior, diagnosing evidence-backed failures, staging candidate revisions,
   and selecting changes through deterministic tests and held-out validation.
 type: software
-version: 0.1.0
+version: 0.2.0
 date-released: 2026-12-06
 license: MIT
 repository-code: "https://github.com/DevAnimecx/HELIX"

@@ -66,6 +66,9 @@ class OpenAIAdapter:
             and self.prompt_tokens + self.completion_tokens >= self.max_reported_tokens
         ):
             raise RuntimeError('Reported token budget exhausted')
+        api_key = self.api_key
+        if not api_key:
+            raise RuntimeError('API key unavailable')
         self.requests += 1
         started = time.monotonic()
         system = (
@@ -88,8 +91,8 @@ class OpenAIAdapter:
             data=json.dumps(payload).encode(),
             headers={
                 'Content-Type': 'application/json',
-                'Authorization': 'Bearer ' + self.api_key,
-                'User-Agent': 'helix-skills/0.1.0',
+                'Authorization': f'Bearer {api_key}',
+                'User-Agent': 'helix-skills/0.2.0',
             },
             method='POST',
         )

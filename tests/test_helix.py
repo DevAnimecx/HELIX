@@ -51,17 +51,15 @@ def test_diagnostics_memory(tmp_path):
     )
     proposals = propose(instructions, labels)
     assert proposals[0]['instruction_id'] == instruction_id
-    memory = Memory(tmp_path / 'memory.db')
-    diagnosis_id = memory.add('demo', instruction_id, 'context', proposals[0])
-    assert memory.count_pattern('context') == 1
-    memory.resolve(diagnosis_id, False, 'regressed')
-    with pytest.raises(ValueError):
-        memory.resolve(diagnosis_id, True, 'again')
-    memory.close()
+    with Memory(tmp_path / 'memory.db') as memory:
+        diagnosis_id = memory.add('demo', instruction_id, 'context', proposals[0])
+        assert memory.count_pattern('context') == 1
+        memory.resolve(diagnosis_id, False, 'regressed')
+        with pytest.raises(ValueError):
+            memory.resolve(diagnosis_id, True, 'again')
 
-    memory = Memory(tmp_path / 'memory.db')
-    assert memory.count_pattern('context') == 1
-    memory.close()
+    with Memory(tmp_path / 'memory.db') as memory:
+        assert memory.count_pattern('context') == 1
 
 
 def test_judge_rejects_unknown_and_empty_evidence(tmp_path):

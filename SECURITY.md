@@ -6,7 +6,8 @@ HELIX is a **research prototype**, not a secure autonomous-agent runtime or a ha
 
 | Version | Supported |
 |---|---|
-| `0.1.x` | Security fixes on a best-effort basis |
+| `0.2.x` | Security fixes on a best-effort basis |
+| `0.1.x` | Superseded; upgrade before reporting |
 | Older / unversioned snapshots | Not supported |
 
 ## Reporting a vulnerability
@@ -26,12 +27,13 @@ There is no bug bounty or guaranteed response SLA. Reports will be acknowledged 
 ## What to know before running HELIX
 
 - **Host execution by default.** Skill scripts, generated tests, and verifier assertions execute as the current host user. A subprocess is not a security boundary.
-- **Optional Docker is not a sandbox.** The worker and oracle use network-disabled, read-only containers with dropped capabilities and resource limits, but Docker shares the host kernel and daemon. They have not been verified against a live Docker daemon in every environment and do not protect against kernel or daemon compromise.
+- **Optional Docker is not a sandbox.** The worker and oracle use network-disabled, read-only containers with dropped capabilities and resource limits, but Docker shares the host kernel and daemon. Linux CI exercises the protocol against a disposable local image; other hosts remain unverified, and neither layer protects against kernel, daemon, or image compromise.
 - **Oracle isolation is limited.** The oracle executes the skill and hidden tests in separate containers and passes only JSON input/output to the grader. The rest of the pipeline, secrets, and the host remain accessible.
 - **Model output is untrusted.** Instructions, traces, and provider responses may contain prompt injection or malicious code. The adapter omits `Task.oracle_test`, but this is an interface restriction, not an information-flow guarantee.
 - **Secrets can leak through traces.** Inputs, outputs, logs, branch histories, provider payloads, and SQLite state may contain sensitive data. Do not use production credentials or private data.
 - **No strong spending cap.** `--max-reported-tokens` checks reported usage between calls; it cannot prevent a single oversized call or enforce a cap when a provider omits usage.
 - **No production controls.** There is no access control, audit trail, secret vault, multi-tenant isolation, incident-response process, or independent security review.
+- **Best-effort state.** `frontier.json`, SQLite stores, branch packages, verifier state, and Git refs are not one transaction. A crash or a second writer can leave a workspace inconsistent. See [state durability](docs/ATOMIC_STATE.md).
 
 ## Hardening guidance
 

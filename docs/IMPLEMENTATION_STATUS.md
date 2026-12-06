@@ -9,12 +9,12 @@
 | Skill directory and scaffold | Implemented | Scaffold is an echo example; no task-specific auto-bootstrap |
 | EARS-style instructions | Partial | Syntax, count and ID checks; optional declarative conditions; no proof natural-language condition matches the schema |
 | Deterministic scripts | Partial | Script interface exists; determinism is not enforced |
-| Per-skill test gate | Partial | Host by default; optional network-disabled Docker worker not verified here and not a hardened sandbox |
-| Git branch helpers | Partial | Evolution snapshots branch creation as Git commits and refs; runtime copies and history JSON are not transactionally synchronized |
+| Per-skill test gate | Partial | Host by default; the optional network-disabled Docker worker is exercised by Linux CI E2E and is not a hardened sandbox |
+| Git branch helpers | Partial | Evolution snapshots branch creation as Git commits and refs; runtime copies and history JSON are not transactionally synchronized. See [state durability](ATOMIC_STATE.md) |
 | Coverage judge | Partial | Deterministic observations adapter; experimental model adapter; no independent process isolation |
 | Surrogate verifier | Partial | Persisted caller/model-supplied assertions; executes on host |
 | Verifier escalation | Partial | Adds assertions after a trigger; no proof of increased difficulty |
-| Oracle gate | Partial | Two-container Docker protocol separates skill files from hidden tests; no separate authority or live Docker verification here |
+| Oracle gate | Partial | Two-container Docker protocol separates skill files from hidden tests; Linux CI exercises it, but there is no independent oracle authority |
 | Persistent RCA | Partial | Questions and SQLite records; no automatic next-run patch rollback |
 | Five-agent pipeline | Partial | Five separately prompted model roles run in sequence; no isolated agents, verified topology-aware retrieval, or live-provider test |
 | Bounded mutation | Partial | File scope, evidence strings, ID/test gates; no protected production baseline or semantic contrastive extraction |
@@ -30,6 +30,7 @@
 | Retry/discard | Partial | Candidate count bounded; no full retry strategy |
 | Lineage | Partial | Branch creation has Git commits and refs plus JSON parent/generation; updates, merges, and runtime history are not fully audited |
 | Observability / cost | Partial | JSON history and model request/token-event counters; no dashboard, hard spending cap, or complete token accounting |
+| State durability | Partial | `frontier.json` uses atomic file replacement; SQLite commits per operation; package files, verifier JSON, and Git refs are not one transaction. Single-writer, no automatic repair ([details](ATOMIC_STATE.md)) |
 
 ## Extended features
 
@@ -45,6 +46,24 @@
 | Telepathy | Partial | Explicit publication and recipient-side base-hash/test/validation gates; no automatic live subscription |
 | Time travel | Partial | API forks a retained branch with lineage and test gate; exploration/search is caller-driven |
 | User adaptation | Partial | Opt-in explicit feedback produces a density suggestion; no automatic output adaptation or behavioral profiling |
+
+## v0.2.0 verification additions
+
+- Added `py.typed`, a passing mypy configuration, and an 85% coverage floor.
+- Added property-based checks for conditions, parsing, contracts, routing
+  tokens, budgets, and Pareto selection.
+- Added opt-in Docker E2E tests for the worker, assertions, and two-container
+  oracle; Linux CI builds a disposable image and runs them.
+- Added live-command, console-entrypoint, malformed-task, and documentation-link
+  tests.
+- Added dependency auditing, SBOM generation, commit-SHA action pinning, and an
+  exact Ruff pin.
+- Added a deterministic primitive benchmark harness. It does not compare
+  evolution strategies or establish research results.
+
+Still missing: a live-provider test, concurrency and cancellation tests, mutation
+testing, statistical paired benchmarks, crash recovery, and independent
+isolation/oracle services.
 
 ## Suggested milestones
 

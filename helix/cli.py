@@ -97,18 +97,18 @@ def main(argv: list[str] | None = None) -> int:
                 )
             )
         elif args.cmd == 'test':
-            result = run_tests(Path(args.skill))
-            print(result.stdout, end='')
-            print(result.stderr, end='', file=sys.stderr)
-            return result.returncode
+            completed = run_tests(Path(args.skill))
+            print(completed.stdout, end='')
+            print(completed.stderr, end='', file=sys.stderr)
+            return completed.returncode
         elif args.cmd == 'run':
-            result = execute(
+            trace = execute(
                 Path(args.skill),
                 _read_json(args.input),
                 timeout=args.timeout,
             )
-            print(json.dumps(result, indent=2, ensure_ascii=False))
-            return 0 if result['returncode'] == 0 and result['output'] is not None else 1
+            print(json.dumps(trace, indent=2, ensure_ascii=False))
+            return 0 if trace['returncode'] == 0 and trace['output'] is not None else 1
         elif args.cmd == 'diagnose':
             path = Path(args.skill)
             instructions = validate_package(path)
@@ -125,11 +125,11 @@ def main(argv: list[str] | None = None) -> int:
                 memory.close()
             print(json.dumps({'coverage': labels, 'proposals': proposals}, indent=2))
         elif args.cmd == 'verify':
-            result = Verifier(Path(args.state)).check(
+            verification = Verifier(Path(args.state)).check(
                 _read_json(args.input), _read_json(args.output)
             )
-            print(json.dumps(result, indent=2))
-            return 0 if result['passed'] else 1
+            print(json.dumps(verification, indent=2))
+            return 0 if verification['passed'] else 1
         elif args.cmd == 'oracle':
             print(
                 oracle(

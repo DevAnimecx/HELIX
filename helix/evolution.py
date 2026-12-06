@@ -242,6 +242,12 @@ class StrategyStore:
     def close(self) -> None:
         self.db.close()
 
+    def __enter__(self) -> StrategyStore:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
 
 class Helix:
     """Local API with explicit adapter and oracle injection.
@@ -268,9 +274,6 @@ class Helix:
         self.packages.mkdir(exist_ok=True)
         self.statefile = self.root / 'frontier.json'
         self.rng = random.Random(config.seed)
-        self.strategies = StrategyStore(self.root / 'strategies.sqlite')
-        self.git = GitStore(self.root / 'history.git') if config.git_history else None
-        self.worker = DockerWorker(config.worker_image) if config.worker_image else None
         self.branches: dict[str, Branch] = {}
         if self.statefile.exists():
             try:
@@ -282,6 +285,13 @@ class Helix:
                     self.branches[branch.name] = branch
             except (json.JSONDecodeError, TypeError, ValueError) as exc:
                 raise ValueError(f'Invalid frontier state: {exc}') from exc
+        self.strategies = StrategyStore(self.root / 'strategies.sqlite')
+        try:
+            self.git = GitStore(self.root / 'history.git') if config.git_history else None
+            self.worker = DockerWorker(config.worker_image) if config.worker_image else None
+        except Exception:
+            self.strategies.close()
+            raise
 
     def _save(self) -> None:
         temp = self.statefile.with_suffix('.tmp')

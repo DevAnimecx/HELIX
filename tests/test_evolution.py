@@ -45,16 +45,14 @@ def test_requires_oracle_and_validation(tmp_path):
 
 def test_strategy_persistence_and_archival(tmp_path):
     path = tmp_path / 'strat.db'
-    store = StrategyStore(path)
-    for _ in range(3):
-        store.record('missing', 'demo', False, 'failed')
-    result = store.search('missing')[0]
-    assert not result['active'] and result['confidence'] < 0.3
-    store.close()
+    with StrategyStore(path) as store:
+        for _ in range(3):
+            store.record('missing', 'demo', False, 'failed')
+        result = store.search('missing')[0]
+        assert not result['active'] and result['confidence'] < 0.3
 
-    store = StrategyStore(path)
-    assert len(store.search()) == 1
-    store.close()
+    with StrategyStore(path) as store:
+        assert len(store.search()) == 1
 
 
 def test_merge_and_prune(tmp_path):
@@ -121,12 +119,13 @@ def test_config_validation(tmp_path):
         HelixConfig(root=tmp_path, worker_image='   ')
 
 
-def test_invalid_frontier_state_is_rejected(tmp_path):
+def test_invalid_frontier_state_is_rejected_without_opening_store(tmp_path):
     root = tmp_path / 'state'
     root.mkdir()
     (root / 'frontier.json').write_text('{}', encoding='utf-8')
     with pytest.raises(ValueError):
         Helix(HelixConfig(root=root))
+    assert not (root / 'strategies.sqlite').exists()
 
 
 def test_register_rejects_duplicate_and_bad_names(tmp_path):

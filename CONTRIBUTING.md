@@ -2,7 +2,7 @@
 
 Thanks for helping improve HELIX. This is an experimental research prototype. Changes should preserve the project's honest status documentation and should never imply that untrusted code is safely isolated.
 
-By participating, you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+By participating, you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md). Support expectations are described in [SUPPORT.md](SUPPORT.md); project decisions and release policy are in [GOVERNANCE.md](GOVERNANCE.md).
 
 ## Development setup
 
@@ -19,12 +19,14 @@ Run the full quality gate:
 ```bash
 python -m ruff check .
 python -m ruff format --check .
-python -m pytest -q
-python -m pytest --cov=helix --cov-report=term-missing
+python -m mypy helix
+python -m pytest -q -m "not docker" --cov=helix --cov-report=term-missing
+python scripts/check_links.py
+python benchmarks/benchmark.py --iterations 3
 python -m build
 ```
 
-Python 3.12+ and Git are required. CI runs Linux and Windows on Python 3.12, 3.13, and 3.14, plus Ruff and CodeQL. Individual skill tests can be run with `helix test path/to/skill`.
+Python 3.12+ and Git are required. CI runs Linux and Windows on Python 3.12, 3.13, and 3.14, plus Ruff, mypy, coverage, documentation links, dependency audit, SBOM generation, Docker integration tests, and CodeQL. Docker tests are opt-in locally: `python -m pytest -m docker` (requires a running daemon; the test builds its own minimal image). Individual skill tests can be run with `helix test path/to/skill`.
 
 ## Before opening a pull request
 
