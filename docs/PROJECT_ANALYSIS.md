@@ -147,7 +147,7 @@ Regression test: `test_share_insight_with_gates_and_preferences` writes with pla
 
 ### Positive controls
 
-- Network-disabled, read-only containers with dropped capabilities, no-new-privileges, PID/memory/CPU limits, and non-root user in Docker paths.
+- Network-disabled, read-only containers with dropped capabilities, no-new-privileges, PID/memory/CPU limits, running as the invoking POSIX user (`nobody` on Windows).
 - Hidden tests are mounted only in the grader container; the skill output is passed as JSON.
 - Candidate file scope excludes tests and internal state.
 - Model task payload omits `oracle_test`.

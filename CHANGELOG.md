@@ -86,9 +86,9 @@ claims.
 - Validated live task fields and JSON failures before starting evolution.
 - Rejected malformed model JSON and out-of-budget candidate lists before they
   reach deterministic validation.
-- Write atomic temporary files as owner-only, preserve existing modes on
-  replacement without group/other write access, and mark scaffolded package
-  files `0644` so unprivileged Docker workers can read them.
+- Write atomic files as owner-only `0600` and run the Docker worker and oracle
+  as the invoking POSIX user, so packages stay readable without world-readable
+  permissions.
 
 ## [0.1.0] - 2026-12-06
 

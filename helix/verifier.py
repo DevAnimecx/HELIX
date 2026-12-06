@@ -161,7 +161,7 @@ def oracle(
     service or VM for adversarial workloads.
     """
 
-    from .worker import DockerWorker
+    from .worker import DockerWorker, container_user
 
     skill = skill.resolve()
     tests = oracle_tests.resolve()
@@ -200,11 +200,13 @@ def oracle(
             '--pids-limit=128',
             '--memory=512m',
             '--cpus=1',
-            '--user=65534:65534',
+            f'--user={container_user()}',
             '--tmpfs',
             '/tmp:rw,noexec,nosuid,nodev,size=64m',
             '-e',
             'PYTHONDONTWRITEBYTECODE=1',
+            '-e',
+            'HOME=/tmp',
             '-v',
             f'{tests}:/oracle:ro',
             '-v',

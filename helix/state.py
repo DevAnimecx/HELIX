@@ -11,7 +11,6 @@ from __future__ import annotations
 import contextlib
 import json
 import os
-import stat
 import time
 import uuid
 from pathlib import Path
@@ -52,26 +51,17 @@ def _create_temporary(destination: Path) -> tuple[int, str]:
     raise FileExistsError('Could not create a unique temporary file')
 
 
-def atomic_write_text(
-    path: Path | str,
-    content: str,
-    *,
-    newline: str = '\n',
-    mode: int = 0o600,
-) -> None:
+def atomic_write_text(path: Path | str, content: str, *, newline: str = '\n') -> None:
     """Write UTF-8 text through a same-directory temporary file and ``os.replace``.
 
     The temporary file is flushed and fsynced before replacement. Readers on the
     same filesystem see either the old file or the complete new file, never a
     partially written document. This does not provide a cross-file transaction.
 
-    New files use ``mode`` (owner-only by default). Replacing an existing file
-    preserves its permission bits except group/other write access. Package files
-    that an unprivileged Docker worker must read pass ``mode=0o644`` explicitly.
+    Files are owner-only (``0600``). The optional Docker worker runs as the
+    invoking POSIX user so it can read them without world-readable permissions.
     """
 
-    if not isinstance(mode, int) or isinstance(mode, bool) or not 0 <= mode <= 0o777:
-        raise ValueError('mode must be an integer between 0 and 0o777')
     destination = Path(path)
     destination.parent.mkdir(parents=True, exist_ok=True)
     descriptor, temporary = _create_temporary(destination)
@@ -80,12 +70,6 @@ def atomic_write_text(
             handle.write(content)
             handle.flush()
             os.fsync(handle.fileno())
-        if os.name != 'nt':
-            try:
-                target_mode = stat.S_IMODE(destination.stat().st_mode) & ~0o022
-            except FileNotFoundError:
-                target_mode = mode
-            os.chmod(temporary, target_mode)
         os.replace(temporary, destination)
         _fsync_directory(destination.parent)
     except BaseException:

@@ -514,7 +514,7 @@ class Helix:
         ):
             raise ValueError('Evidence required')
         target = self._safe_target(root, candidate.target_file)
-        atomic_write_text(target, candidate.content, mode=0o644)
+        atomic_write_text(target, candidate.content)
         validate_package(root, old_ids)
         self._test_gate(root)
 

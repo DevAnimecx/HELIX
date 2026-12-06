@@ -17,6 +17,24 @@ from typing import Any
 _UTF8_ENV = {'PYTHONIOENCODING': 'utf-8', 'PYTHONUTF8': '1'}
 
 
+def container_user() -> str:
+    """Return the numeric user the worker should use inside the container.
+
+    POSIX runs as the invoking user so owner-only workspace files stay readable
+    without world-readable permissions. Root invocations map to container root
+    (still constrained by the worker flags). Windows and platforms without
+    ``getuid`` fall back to the image's unprivileged ``nobody`` user.
+    """
+
+    if os.name == 'nt':
+        return '65534:65534'
+    getuid = getattr(os, 'getuid', None)
+    getgid = getattr(os, 'getgid', None)
+    if getuid is None or getgid is None:
+        return '65534:65534'
+    return f'{getuid()}:{getgid()}'
+
+
 class DockerWorker:
     """Run package code, tests, or assertions in a constrained local container."""
 
@@ -45,11 +63,13 @@ class DockerWorker:
             '--pids-limit=128',
             '--memory=512m',
             '--cpus=1',
-            '--user=65534:65534',
+            f'--user={container_user()}',
             '--tmpfs',
             '/tmp:rw,nosuid,nodev,size=64m',
             '-e',
             'PYTHONDONTWRITEBYTECODE=1',
+            '-e',
+            'HOME=/tmp',
         ]
         if mount is not None:
             command += ['-v', f'{mount.resolve()}:/skill:ro']
