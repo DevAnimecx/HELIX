@@ -77,10 +77,10 @@ import json
 import sys
 
 data = json.load(sys.stdin)
-text = data.get("text", "")
+text = data.get('text', '')
 if not isinstance(text, str):
-    raise ValueError("text must be a string")
-print(json.dumps({"result": text}, ensure_ascii=False))
+    raise ValueError('text must be a string')
+print(json.dumps({'result': text}, ensure_ascii=False))
 ```
 
 Save this as `skills/greeting/scripts/run.py`. Make dependencies explicit in your own deployment; the scaffold and execution runner do not install them. Do not call a model from deterministic scripts if repeatability is required. The framework does not prove determinism.
@@ -109,13 +109,13 @@ import subprocess
 import sys
 from pathlib import Path
 
-SCRIPT = Path(__file__).parents[1] / "scripts" / "run.py"
+SCRIPT = Path(__file__).parents[1] / 'scripts' / 'run.py'
 
 
 def run_skill(text):
     proc = subprocess.run(
         [sys.executable, str(SCRIPT)],
-        input=json.dumps({"text": text}),
+        input=json.dumps({'text': text}),
         text=True,
         capture_output=True,
         check=True,
@@ -124,11 +124,11 @@ def run_skill(text):
 
 
 def test_preserves_unicode_and_case():
-    assert run_skill("Hello 世界") == {"result": "Hello 世界"}
+    assert run_skill('Hello 世界') == {'result': 'Hello 世界'}
 
 
 def test_preserves_empty_text():
-    assert run_skill("") == {"result": ""}
+    assert run_skill('') == {'result': ''}
 ```
 
 Run the per-skill gate:
@@ -162,12 +162,10 @@ In trusted Python code:
 from pathlib import Path
 from helix.verifier import Verifier
 
-v = Verifier(Path("verifier.json"))
-v.add("same_text", 'output["result"] == inputs["text"]')
-print(v.check({"text": "Hello"}, {"result": "Hello"}))
-v.escalate([
-    {"name": "result_is_string", "expression": 'isinstance(output["result"], str)'}
-])
+v = Verifier(Path('verifier.json'))
+v.add('same_text', 'output["result"] == inputs["text"]')
+print(v.check({'text': 'Hello'}, {'result': 'Hello'}))
+v.escalate([{'name': 'result_is_string', 'expression': 'isinstance(output["result"], str)'}])
 ```
 
 Assertions are stored as Python expressions and executed in a host subprocess. Only use expressions you trust. Escalation requires new names and increases the number of assertions; the framework does not prove that the new checks are harder or independently generated. No assertions means an inconclusive result rather than a pass.
@@ -195,12 +193,11 @@ from helix import Helix, HelixConfig, Task
 
 # Implement the Adapter protocol in helix.evolution first.
 # Supply an oracle callback that returns only "PASS" or "FAIL".
-h = Helix(HelixConfig(root=Path("workspace")), adapter=my_adapter, oracle=my_oracle)
-branch = h.register(Path("skills/greeting"))
-training = Task("Return the text unchanged", {"text": "HeLLo"})
-validation = [Task("Return the text unchanged", {"text": "HELIX"})]
-best = await h.evolve(training, iterations=1, branch_name=branch.name,
-                      validation_tasks=validation)
+h = Helix(HelixConfig(root=Path('workspace')), adapter=my_adapter, oracle=my_oracle)
+branch = h.register(Path('skills/greeting'))
+training = Task('Return the text unchanged', {'text': 'HeLLo'})
+validation = [Task('Return the text unchanged', {'text': 'HELIX'})]
+best = await h.evolve(training, iterations=1, branch_name=branch.name, validation_tasks=validation)
 print(best.name, best.path)
 h.strategies.close()
 ```
