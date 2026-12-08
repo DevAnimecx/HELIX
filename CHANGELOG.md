@@ -14,6 +14,9 @@ All notable changes to HELIX are documented here. The format follows
 - Numeric `Retry-After` handling in the OpenAI-compatible adapter, capped by the
   new `max_retry_delay` setting; malformed or unsupported header values fall back
   to exponential backoff.
+- A configurable `max_response_bytes` limit (1 MiB by default) for adapter
+  responses, plus explicit validation of the provider envelope before the model
+  content is parsed.
 
 ## [0.1.1] - 2026-12-06
 

@@ -62,6 +62,7 @@ class OpenAIAdapter:
         max_retries: int = 2,
         retry_backoff: float = 0.5,
         max_retry_delay: float = 30.0,
+        max_response_bytes: int = 1_048_576,
     ):
         self.api_key = api_key or os.environ.get('HELIX_API_KEY')
         self.base_url = (
@@ -88,11 +89,18 @@ class OpenAIAdapter:
             or max_retry_delay < 0
         ):
             raise ValueError('max_retry_delay must be a non-negative finite number')
+        if (
+            isinstance(max_response_bytes, bool)
+            or not isinstance(max_response_bytes, int)
+            or max_response_bytes < 1
+        ):
+            raise ValueError('max_response_bytes must be a positive integer')
         self.max_requests = max_requests
         self.max_reported_tokens = max_reported_tokens
         self.max_retries = max_retries
         self.retry_backoff = retry_backoff
         self.max_retry_delay = max_retry_delay
+        self.max_response_bytes = max_response_bytes
         self.requests = 0
         self.prompt_tokens = 0
         self.completion_tokens = 0
@@ -172,7 +180,10 @@ class OpenAIAdapter:
         )
         try:
             with urllib.request.urlopen(request, timeout=self.timeout) as response:
-                raw = json.load(response)
+                body = response.read(self.max_response_bytes + 1)
+            if len(body) > self.max_response_bytes:
+                raise RuntimeError(f'LLM response exceeded {self.max_response_bytes} bytes')
+            raw = json.loads(body)
             if not isinstance(raw, dict):
                 raise ValueError('Provider response must be a JSON object')
             usage = raw.get('usage')
@@ -205,7 +216,16 @@ class OpenAIAdapter:
                         )
                         + '\n'
                     )
-            content = raw['choices'][0]['message']['content']
+            choices = raw.get('choices')
+            if not isinstance(choices, list) or not choices:
+                raise ValueError('Provider response has no choices')
+            choice = choices[0]
+            message = choice.get('message') if isinstance(choice, dict) else None
+            if not isinstance(message, dict):
+                raise ValueError('Provider response choice has no message object')
+            content = message.get('content')
+            if not isinstance(content, str):
+                raise ValueError('Provider response content must be a string')
             result = json.loads(content)
             if not isinstance(result, dict):
                 raise ValueError('Agent returned non-object JSON')

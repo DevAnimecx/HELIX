@@ -184,6 +184,43 @@ def test_adapter_rejects_malformed_response_json(monkeypatch):
         adapter._call('role', {})
 
 
+def test_adapter_bounds_response_size(monkeypatch):
+    adapter = OpenAIAdapter(
+        'key',
+        'http://localhost:9000/v1',
+        'model',
+        max_response_bytes=64,
+    )
+    monkeypatch.setattr(
+        'urllib.request.urlopen',
+        lambda request, timeout: _Response(
+            {'choices': [{'message': {'content': json.dumps({'value': 'x' * 200})}}]}
+        ),
+    )
+    with pytest.raises(RuntimeError, match='exceeded 64 bytes'):
+        adapter._call('role', {})
+
+
+@pytest.mark.parametrize(
+    'payload',
+    [
+        [],
+        {'choices': []},
+        {'choices': [{}]},
+        {'choices': [{'message': {'content': None}}]},
+        {'choices': [{'message': {'content': '[]'}}]},
+    ],
+)
+def test_adapter_rejects_malformed_provider_envelopes(monkeypatch, payload):
+    adapter = OpenAIAdapter('key', 'http://localhost:9000/v1', 'model')
+    monkeypatch.setattr(
+        'urllib.request.urlopen',
+        lambda request, timeout: _Response(payload),
+    )
+    with pytest.raises(RuntimeError, match='validation'):
+        adapter._call('role', {})
+
+
 def test_adapter_enforces_request_and_token_budgets(monkeypatch):
     adapter = OpenAIAdapter(
         'key',
@@ -310,4 +347,12 @@ def test_adapter_rejects_invalid_retry_configuration():
                 'http://localhost:9000/v1',
                 'model',
                 max_retry_delay=delay,
+            )
+    for size in (0, -1, True, 1.5):
+        with pytest.raises(ValueError, match='max_response_bytes'):
+            OpenAIAdapter(
+                'key',
+                'http://localhost:9000/v1',
+                'model',
+                max_response_bytes=size,
             )
