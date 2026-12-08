@@ -184,6 +184,43 @@ def test_adapter_rejects_malformed_response_json(monkeypatch):
         adapter._call('role', {})
 
 
+def test_adapter_bounds_response_size(monkeypatch):
+    adapter = OpenAIAdapter(
+        'key',
+        'http://localhost:9000/v1',
+        'model',
+        max_response_bytes=64,
+    )
+    monkeypatch.setattr(
+        'urllib.request.urlopen',
+        lambda request, timeout: _Response(
+            {'choices': [{'message': {'content': json.dumps({'value': 'x' * 200})}}]}
+        ),
+    )
+    with pytest.raises(RuntimeError, match='exceeded 64 bytes'):
+        adapter._call('role', {})
+
+
+@pytest.mark.parametrize(
+    'payload',
+    [
+        [],
+        {'choices': []},
+        {'choices': [{}]},
+        {'choices': [{'message': {'content': None}}]},
+        {'choices': [{'message': {'content': '[]'}}]},
+    ],
+)
+def test_adapter_rejects_malformed_provider_envelopes(monkeypatch, payload):
+    adapter = OpenAIAdapter('key', 'http://localhost:9000/v1', 'model')
+    monkeypatch.setattr(
+        'urllib.request.urlopen',
+        lambda request, timeout: _Response(payload),
+    )
+    with pytest.raises(RuntimeError, match='validation'):
+        adapter._call('role', {})
+
+
 def test_adapter_enforces_request_and_token_budgets(monkeypatch):
     adapter = OpenAIAdapter(
         'key',
@@ -210,8 +247,112 @@ def test_adapter_enforces_request_and_token_budgets(monkeypatch):
         token_adapter._call('role', {})
 
 
+def test_adapter_honors_retry_after(monkeypatch):
+    adapter = OpenAIAdapter(
+        'key',
+        'http://localhost:9000/v1',
+        'model',
+        max_retries=1,
+        retry_backoff=0.5,
+    )
+    calls = []
+
+    def send(request, timeout):
+        calls.append(request)
+        if len(calls) == 1:
+            raise urllib.error.HTTPError(
+                'http://localhost',
+                429,
+                'rate limited',
+                {'Retry-After': '7'},
+                None,
+            )
+        return _Response({'choices': [{'message': {'content': '{}'}}]})
+
+    sleeps = []
+    monkeypatch.setattr('urllib.request.urlopen', send)
+    monkeypatch.setattr('helix.openai_adapter.time.sleep', sleeps.append)
+    assert adapter._call('role', {}) == {}
+    assert sleeps == [7.0]
+
+
+def test_adapter_caps_retry_after(monkeypatch):
+    adapter = OpenAIAdapter(
+        'key',
+        'http://localhost:9000/v1',
+        'model',
+        max_retries=1,
+        retry_backoff=0.5,
+        max_retry_delay=2.5,
+    )
+    calls = []
+
+    def send(request, timeout):
+        calls.append(request)
+        if len(calls) == 1:
+            raise urllib.error.HTTPError(
+                'http://localhost',
+                503,
+                'unavailable',
+                {'Retry-After': '7'},
+                None,
+            )
+        return _Response({'choices': [{'message': {'content': '{}'}}]})
+
+    sleeps = []
+    monkeypatch.setattr('urllib.request.urlopen', send)
+    monkeypatch.setattr('helix.openai_adapter.time.sleep', sleeps.append)
+    assert adapter._call('role', {}) == {}
+    assert sleeps == [2.5]
+
+
+def test_adapter_falls_back_for_invalid_retry_after(monkeypatch):
+    adapter = OpenAIAdapter(
+        'key',
+        'http://localhost:9000/v1',
+        'model',
+        max_retries=1,
+        retry_backoff=0.25,
+    )
+    calls = []
+
+    def send(request, timeout):
+        calls.append(request)
+        if len(calls) == 1:
+            raise urllib.error.HTTPError(
+                'http://localhost',
+                500,
+                'server error',
+                {'Retry-After': 'later'},
+                None,
+            )
+        return _Response({'choices': [{'message': {'content': '{}'}}]})
+
+    sleeps = []
+    monkeypatch.setattr('urllib.request.urlopen', send)
+    monkeypatch.setattr('helix.openai_adapter.time.sleep', sleeps.append)
+    assert adapter._call('role', {}) == {}
+    assert sleeps == [0.25]
+
+
 def test_adapter_rejects_invalid_retry_configuration():
     with pytest.raises(ValueError):
         OpenAIAdapter('key', 'http://localhost:9000/v1', 'model', max_retries=-1)
     with pytest.raises(ValueError):
         OpenAIAdapter('key', 'http://localhost:9000/v1', 'model', retry_backoff=-1)
+    for delay in (-1, float('nan'), float('inf'), True):
+        with pytest.raises(ValueError, match='max_retry_delay'):
+            OpenAIAdapter(
+                'key',
+                'http://localhost:9000/v1',
+                'model',
+                max_retry_delay=delay,
+            )
+    for size in (0, -1, True, 1.5):
+        with pytest.raises(ValueError, match='max_response_bytes'):
+            OpenAIAdapter(
+                'key',
+                'http://localhost:9000/v1',
+                'model',
+                max_response_bytes=size,
+            )

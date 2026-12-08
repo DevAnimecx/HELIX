@@ -6,6 +6,30 @@ All notable changes to HELIX are documented here. The format follows
 
 ## [Unreleased]
 
+This post-release operability update hardens workspace, adapter, and state
+handling. It does not bump the public version or create a release; `0.1.1`
+remains the latest release.
+
+### Added
+
+- Configurable workspace-lock waiting through `WorkspaceLock.acquire(timeout=...,
+  poll_interval=...)` and `HelixConfig.lock_timeout` /
+  `HelixConfig.lock_poll_interval`. The default remains fail-fast.
+- Numeric `Retry-After` handling in the OpenAI-compatible adapter, capped by the
+  new `max_retry_delay` setting; malformed or unsupported header values fall back
+  to exponential backoff.
+- A configurable `max_response_bytes` limit (1 MiB by default) for adapter
+  responses, plus explicit validation of the provider envelope before the model
+  content is parsed.
+- Workspace inspection now reports duplicate branch names and paths, plus branch
+  directories under `branches/` that `frontier.json` does not reference. Orphan
+  directories are warnings and are never deleted by recovery.
+- `helix workspace status --fail-on-errors` exits `1` when the integrity report
+  contains an error-severity issue, enabling scripted checks.
+- Fail-closed frontier loading: duplicate names, escaping branch paths, invalid
+  generations, non-finite scores, malformed history, and unexpected fields are
+  rejected before the engine trusts persisted branch state.
+
 ## [0.1.1] - 2026-12-06
 
 This is a large feature and hardening update over `0.1.0`. It integrates the

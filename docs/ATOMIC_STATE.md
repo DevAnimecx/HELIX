@@ -38,12 +38,29 @@ workspace raises `WorkspaceLocked` instead of overwriting frontier state.
 `lock_workspace=False` exists for read-only or single-process test setups; it
 does not make concurrent writers safe.
 
+`WorkspaceLock.acquire(timeout=..., poll_interval=...)` can wait for a live
+owner. `HelixConfig.lock_timeout` defaults to `0` (fail fast), and
+`HelixConfig.lock_poll_interval` defaults to `0.1` seconds. Waiting does not
+make the lock authoritative or distributed; a stale lock still requires explicit
+recovery.
+
+On startup, `Helix` validates `frontier.json` before using it: entries must be
+objects with unique, path-safe branch names; branch paths must resolve under the
+workspace `branches/` directory; generations must be non-negative integers;
+scores must be finite; and history must be a list of objects. Invalid state is
+rejected with `Invalid frontier state` instead of being partially loaded.
+
 `helix workspace status PATH` reports, without modifying anything:
 
 - whether the lock exists and whether its recorded PID appears alive;
 - whether `frontier.json` parses and how many branches it lists;
+- whether branch names and paths are duplicated across frontier entries;
 - whether each branch directory exists and passes package validation;
+- branch directories under `branches/` that `frontier.json` does not reference;
 - leftover `*.tmp` files and a `history.git` presence check.
+
+Orphaned branch directories are reported as warnings, not deleted automatically;
+they may be pre-registration leftovers or evidence of an interrupted write.
 
 `helix workspace recover PATH --apply` removes leftover temporary files and
 marks branches whose directories are missing as `missing` (or whose packages no

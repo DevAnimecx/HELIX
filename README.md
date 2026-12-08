@@ -60,9 +60,9 @@ The repository deliberately separates:
 | Evolution | Staged candidates, test gate, oracle gate, validation selection, lineage | Not a full autonomous agent platform |
 | Verifier | Persistent executable assertions and escalation | Assertions run on the host; count is not difficulty |
 | Oracle | Optional two-container Docker protocol separating skill and hidden tests | Protocol exercised on Linux CI; Docker shares the host kernel and is not a security boundary |
-| Model integration | OpenAI-compatible adapter and five-role experimental pipeline with response schemas and bounded transient retries | Live provider flows require credentials and are not tested in CI |
+| Model integration | OpenAI-compatible adapter and five-role experimental pipeline with response schemas, response-size caps, and bounded transient retries | Live provider flows require credentials and are not tested in CI |
 | Ecosystem | Registry, events, crossover, environments, contracts, introspection, deterministic routing | Explicit opt-in workflows; no scheduler or co-evolution |
-| State integrity | Fsynced atomic JSON writes, workspace lock, read-only status and conservative recovery | Not one cross-store transaction; local lock only |
+| State integrity | Fsynced atomic JSON writes, strict frontier validation, workspace lock, read-only status with an optional failure exit code, and conservative recovery | Not one cross-store transaction; local lock only |
 | Cross-platform | UTF-8-safe subprocesses, LF-normalized generated files, Windows CI | Docker flows require a daemon and a trusted local image |
 
 See the feature-by-feature [implementation status](docs/IMPLEMENTATION_STATUS.md) for the exact gaps.

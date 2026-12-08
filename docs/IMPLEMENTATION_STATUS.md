@@ -27,10 +27,10 @@
 | Topology-aware loading | Partial | Deterministic explicit hierarchy routes the starting branch in `Helix.evolve` and the CLI; no semantic or model-based routing |
 | Informational isolation | Partial | Coverage interface excludes verdict; two-container oracle separates skill and test mounts, but the shared host is not an independent oracle authority |
 | Dynamic allocator | Partial | Heuristic upper bound and model allocator constrain K; provider responses are not guaranteed optimal |
-| Retry/discard | Partial | Candidate count bounded; adapter retries transient provider/transport failures with backoff, not semantic failures |
+| Retry/discard | Partial | Candidate count bounded; adapter retries transient provider/transport failures with backoff, honors numeric `Retry-After`, and caps response bytes, not semantic failures |
 | Lineage | Partial | Branch creation has Git commits and refs plus JSON parent/generation; updates, merges, and runtime history are not fully audited |
 | Observability / cost | Partial | JSON history and model request/token-event counters; no dashboard, hard spending cap, or complete token accounting |
-| State durability | Partial | JSON state uses fsynced atomic replacement; a workspace lock enforces one writer and `workspace recover` removes temp files and marks missing branches. SQLite, package files, and Git refs are still not one transaction ([details](ATOMIC_STATE.md)) |
+| State durability | Partial | JSON state uses fsynced atomic replacement; frontier loads fail closed on invalid or escaping entries; a workspace lock enforces one writer and `workspace recover` removes temp files and marks missing branches. SQLite, package files, and Git refs are still not one transaction ([details](ATOMIC_STATE.md)) |
 
 ## Extended features
 
@@ -69,6 +69,20 @@
   exact Ruff pin.
 - Added a deterministic primitive benchmark harness. It does not compare
   evolution strategies or establish research results.
+
+## Post-0.1.1 operability additions
+
+These changes are unreleased and do not bump the public version; `0.1.1` remains
+the latest release.
+
+- Optional workspace-lock waiting with `lock_timeout` and
+  `lock_poll_interval`; the default is still fail-fast.
+- Numeric `Retry-After` handling, a configurable retry-delay cap, and a
+  `max_response_bytes` limit in the OpenAI-compatible adapter.
+- Workspace inspection for duplicate branch entries and orphaned branch
+  directories, with an optional `--fail-on-errors` exit code.
+- Fail-closed frontier loading that rejects duplicate names, escaping paths,
+  invalid generations, non-finite scores, and malformed history.
 
 Still missing: a live-provider contract test, concurrency and cancellation tests,
 mutation testing, full cross-store crash consistency, and independent

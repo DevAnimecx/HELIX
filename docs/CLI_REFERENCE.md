@@ -17,7 +17,7 @@ JSON arguments accept either an inline value or `@path/to/file.json`.
 | Code | Meaning |
 |---|---|
 | `0` | Command completed successfully |
-| `1` | A run, test, or verification gate reported failure |
+| `1` | A run, test, verification, or `--fail-on-errors` integrity gate reported failure |
 | `2` | Invalid arguments, invalid JSON, invalid package, or another handled error |
 
 `--version` and `--help` exit with code `0` through argparse.
@@ -140,12 +140,13 @@ Loads a deterministic hierarchy and matches token triggers at each level. Withou
 
 ```bash
 helix workspace status ./workspace
+helix workspace status ./workspace --fail-on-errors
 helix workspace recover ./workspace --apply
 helix workspace recover ./workspace --apply --break-stale-lock
 helix workspace unlock ./workspace --force
 ```
 
-`status` prints a read-only integrity report: lock ownership and liveness, frontier validity and branch count, branch directory/package checks, leftover temporary files, and whether `history.git` exists.
+`status` prints a read-only integrity report: lock ownership and liveness, frontier validity and branch count, duplicate or orphaned branch entries, branch directory/package checks, leftover temporary files, and whether `history.git` exists. `--fail-on-errors` exits `1` when the report contains an error-severity issue, which makes the check usable in scripts; warnings such as orphaned branch directories do not fail the command.
 
 `recover` without `--apply` only reports. With `--apply` it removes leftover temporary files and marks branches whose directories are missing as `missing`, or whose packages no longer validate as `invalid`. It refuses to run while a live lock is held and never rewrites invalid frontier JSON. `--break-stale-lock` removes a lock whose recorded process is no longer running; confirm the owner is gone first because PID reuse makes the check diagnostic.
 

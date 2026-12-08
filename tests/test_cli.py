@@ -145,6 +145,13 @@ def test_workspace_status_recover_and_unlock(tmp_path, capsys):
     report = json.loads(capsys.readouterr().out)
     assert any(issue['code'] == 'branch_missing' for issue in report['issues'])
 
+    assert main(['workspace', 'status', str(root), '--fail-on-errors']) == 1
+    strict_report = json.loads(capsys.readouterr().out)
+    assert any(
+        issue['code'] == 'branch_missing' and issue['severity'] == 'error'
+        for issue in strict_report['issues']
+    )
+
     assert main(['workspace', 'recover', str(root), '--apply']) == 0
     recovered = json.loads(capsys.readouterr().out)
     assert recovered['applied'] is True
@@ -155,6 +162,15 @@ def test_workspace_status_recover_and_unlock(tmp_path, capsys):
     )
     assert main(['workspace', 'unlock', str(root)]) == 0
     assert json.loads(capsys.readouterr().out)['removed'] is True
+
+
+def test_workspace_status_fail_on_errors_ignores_warnings(tmp_path, capsys):
+    root = tmp_path / 'workspace'
+    (root / 'branches' / 'orphan').mkdir(parents=True)
+    assert main(['workspace', 'status', str(root), '--fail-on-errors']) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report['orphaned_branches'] == ['branches/orphan']
+    assert all(issue['severity'] != 'error' for issue in report['issues'])
 
 
 def test_ecosystem_stress_and_preference_cli(capsys):
