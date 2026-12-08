@@ -20,6 +20,8 @@ All notable changes to HELIX are documented here. The format follows
 - Workspace inspection now reports duplicate branch names and paths, plus branch
   directories under `branches/` that `frontier.json` does not reference. Orphan
   directories are warnings and are never deleted by recovery.
+- `helix workspace status --fail-on-errors` exits `1` when the integrity report
+  contains an error-severity issue, enabling scripted checks.
 
 ## [0.1.1] - 2026-12-06
 

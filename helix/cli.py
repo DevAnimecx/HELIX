@@ -108,6 +108,11 @@ def build_parser() -> argparse.ArgumentParser:
     workspace_sub = workspace.add_subparsers(dest='workspace_cmd', required=True)
     workspace_status = workspace_sub.add_parser('status', help='Report integrity issues.')
     workspace_status.add_argument('path')
+    workspace_status.add_argument(
+        '--fail-on-errors',
+        action='store_true',
+        help='Exit 1 when the report contains error-severity issues.',
+    )
     workspace_recover = workspace_sub.add_parser(
         'recover', help='Remove temp files and mark missing branches.'
     )
@@ -237,7 +242,12 @@ def main(argv: list[str] | None = None) -> int:
         elif args.cmd == 'workspace':
             workspace_path = Path(args.path)
             if args.workspace_cmd == 'status':
-                print(json.dumps(inspect_workspace(workspace_path), indent=2))
+                report = inspect_workspace(workspace_path)
+                print(json.dumps(report, indent=2))
+                if args.fail_on_errors and any(
+                    issue['severity'] == 'error' for issue in report['issues']
+                ):
+                    return 1
             elif args.workspace_cmd == 'recover':
                 print(
                     json.dumps(
