@@ -64,3 +64,17 @@ def test_version_matches_package():
 
     project = tomllib.loads((ROOT / 'pyproject.toml').read_text(encoding='utf-8'))['project']
     assert helix.__version__ == project['version']
+
+
+def test_changelog_tracks_current_version():
+    import helix
+
+    changelog = (ROOT / 'CHANGELOG.md').read_text(encoding='utf-8')
+    assert '## [Unreleased]' in changelog
+    headings = re.findall(r'^## \[([^\]]+)\]', changelog, flags=re.MULTILINE)
+    assert headings[0] == 'Unreleased'
+    released = [heading for heading in headings if heading != 'Unreleased']
+    assert released
+    assert released[0] == helix.__version__
+    assert all(re.fullmatch(r'\d+\.\d+\.\d+', version) for version in released)
+    assert len(released) == len(set(released))

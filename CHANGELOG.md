@@ -6,6 +6,10 @@ All notable changes to HELIX are documented here. The format follows
 
 ## [Unreleased]
 
+This post-release operability update hardens workspace, adapter, and state
+handling. It does not bump the public version or create a release; `0.1.1`
+remains the latest release.
+
 ### Added
 
 - Configurable workspace-lock waiting through `WorkspaceLock.acquire(timeout=...,
