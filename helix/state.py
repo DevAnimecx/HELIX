@@ -266,6 +266,7 @@ def inspect_workspace(root: Path | str) -> dict[str, Any]:
             'lock': {'locked': False},
             'frontier': {'exists': False, 'valid': False, 'branches': 0},
             'branches': [],
+            'orphaned_branches': [],
             'git': {'exists': False},
             'temporary_files': [],
             'issues': [
@@ -309,6 +310,10 @@ def inspect_workspace(root: Path | str) -> dict[str, Any]:
             )
 
     branch_reports: list[dict[str, Any]] = []
+    seen_names: set[str] = set()
+    seen_paths: dict[str, str] = {}
+    referenced_paths: set[str] = set()
+    branches_root = (workspace / 'branches').resolve()
     for item in raw_branches:
         name = item.get('name')
         status = item.get('status', 'unknown')
@@ -329,54 +334,105 @@ def inspect_workspace(root: Path | str) -> dict[str, Any]:
                     'message': 'A frontier entry has no valid branch name.',
                 }
             )
-        elif not isinstance(branch_path, str) or not branch_path:
-            report['error'] = 'branch path is missing or invalid'
-            issues.append(
-                {
-                    'code': 'branch_invalid_path',
-                    'severity': 'error',
-                    'message': f'Branch {name} has no valid path.',
-                }
-            )
         else:
-            path = Path(branch_path)
-            report['exists'] = path.is_dir()
-            try:
-                resolved = path.resolve()
-            except OSError:
-                resolved = path
-            branches_root = (workspace / 'branches').resolve()
-            if branches_root not in resolved.parents and resolved != branches_root:
-                report['error'] = 'branch path is outside the workspace branches directory'
+            if name in seen_names:
+                report['error'] = 'duplicate branch name'
                 issues.append(
                     {
-                        'code': 'branch_path_outside_workspace',
+                        'code': 'branch_duplicate_name',
                         'severity': 'error',
-                        'message': f'Branch {name} path is outside the workspace branches directory.',
-                    }
-                )
-            elif not report['exists']:
-                issues.append(
-                    {
-                        'code': 'branch_missing',
-                        'severity': 'error',
-                        'message': f'Branch {name} directory is missing: {path}',
+                        'message': f'Branch name {name} appears more than once in frontier.json.',
                     }
                 )
             else:
+                seen_names.add(name)
+            if not isinstance(branch_path, str) or not branch_path:
+                report['error'] = 'branch path is missing or invalid'
+                issues.append(
+                    {
+                        'code': 'branch_invalid_path',
+                        'severity': 'error',
+                        'message': f'Branch {name} has no valid path.',
+                    }
+                )
+            else:
+                path = Path(branch_path)
+                report['exists'] = path.is_dir()
                 try:
-                    validate_package(path)
-                    report['package_valid'] = True
-                except (OSError, ValueError) as exc:
-                    report['error'] = f'{type(exc).__name__}: {exc}'
+                    resolved = path.resolve()
+                except OSError:
+                    resolved = path
+                if branches_root not in resolved.parents and resolved != branches_root:
+                    report['error'] = 'branch path is outside the workspace branches directory'
                     issues.append(
                         {
-                            'code': 'branch_invalid_package',
+                            'code': 'branch_path_outside_workspace',
                             'severity': 'error',
-                            'message': f'Branch {name} package is invalid: {exc}',
+                            'message': (
+                                f'Branch {name} path is outside the workspace branches directory.'
+                            ),
                         }
                     )
+                else:
+                    key = str(resolved)
+                    referenced_paths.add(key)
+                    if key in seen_paths:
+                        report['error'] = 'duplicate branch path'
+                        issues.append(
+                            {
+                                'code': 'branch_duplicate_path',
+                                'severity': 'error',
+                                'message': (
+                                    f'Branches {seen_paths[key]} and {name} share the same '
+                                    f'path: {resolved}'
+                                ),
+                            }
+                        )
+                    else:
+                        seen_paths[key] = name
+                    if not report['exists']:
+                        issues.append(
+                            {
+                                'code': 'branch_missing',
+                                'severity': 'error',
+                                'message': f'Branch {name} directory is missing: {path}',
+                            }
+                        )
+                    else:
+                        try:
+                            validate_package(path)
+                            report['package_valid'] = True
+                        except (OSError, ValueError) as exc:
+                            report['error'] = f'{type(exc).__name__}: {exc}'
+                            issues.append(
+                                {
+                                    'code': 'branch_invalid_package',
+                                    'severity': 'error',
+                                    'message': f'Branch {name} package is invalid: {exc}',
+                                }
+                            )
         branch_reports.append(report)
+
+    orphaned: list[str] = []
+    if branches_root.is_dir():
+        for child in sorted(branches_root.iterdir()):
+            if child.name.endswith('.tmp'):
+                continue
+            try:
+                resolved_child = child.resolve()
+            except OSError:
+                resolved_child = child
+            if str(resolved_child) in referenced_paths:
+                continue
+            relative = child.relative_to(workspace).as_posix()
+            orphaned.append(relative)
+            issues.append(
+                {
+                    'code': 'branch_orphaned',
+                    'severity': 'warning',
+                    'message': (f'Branch path is not referenced by frontier.json: {relative}'),
+                }
+            )
 
     temporary = _temporary_files(workspace)
     for path in temporary:
@@ -404,6 +460,7 @@ def inspect_workspace(root: Path | str) -> dict[str, Any]:
         'lock': lock,
         'frontier': frontier,
         'branches': branch_reports,
+        'orphaned_branches': orphaned,
         'git': {'exists': (workspace / 'history.git').is_dir()},
         'temporary_files': [str(path.relative_to(workspace)) for path in temporary],
         'issues': issues,

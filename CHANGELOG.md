@@ -17,6 +17,9 @@ All notable changes to HELIX are documented here. The format follows
 - A configurable `max_response_bytes` limit (1 MiB by default) for adapter
   responses, plus explicit validation of the provider envelope before the model
   content is parsed.
+- Workspace inspection now reports duplicate branch names and paths, plus branch
+  directories under `branches/` that `frontier.json` does not reference. Orphan
+  directories are warnings and are never deleted by recovery.
 
 ## [0.1.1] - 2026-12-06
 

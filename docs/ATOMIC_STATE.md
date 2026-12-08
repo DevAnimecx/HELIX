@@ -48,8 +48,13 @@ recovery.
 
 - whether the lock exists and whether its recorded PID appears alive;
 - whether `frontier.json` parses and how many branches it lists;
+- whether branch names and paths are duplicated across frontier entries;
 - whether each branch directory exists and passes package validation;
+- branch directories under `branches/` that `frontier.json` does not reference;
 - leftover `*.tmp` files and a `history.git` presence check.
+
+Orphaned branch directories are reported as warnings, not deleted automatically;
+they may be pre-registration leftovers or evidence of an interrupted write.
 
 `helix workspace recover PATH --apply` removes leftover temporary files and
 marks branches whose directories are missing as `missing` (or whose packages no

@@ -223,6 +223,46 @@ def test_inspect_rejects_branch_outside_workspace(tmp_path):
     assert any(issue['code'] == 'branch_path_outside_workspace' for issue in report['issues'])
 
 
+def test_inspect_reports_duplicate_frontier_entries(tmp_path):
+    package = create_skill(tmp_path, 'sample')
+    root = tmp_path / 'workspace'
+    with Helix(HelixConfig(root=root)) as engine:
+        engine.register(package, 'sample-root')
+    state = json.loads((root / 'frontier.json').read_text(encoding='utf-8'))
+    duplicate_name = dict(state[0])
+    duplicate_path = dict(state[0], name='other')
+    (root / 'frontier.json').write_text(
+        json.dumps([state[0], duplicate_name, duplicate_path]),
+        encoding='utf-8',
+    )
+    report = inspect_workspace(root)
+    codes = {issue['code'] for issue in report['issues']}
+    assert 'branch_duplicate_name' in codes
+    assert 'branch_duplicate_path' in codes
+    assert any(item.get('error') == 'duplicate branch path' for item in report['branches'])
+
+
+def test_inspect_reports_orphaned_branch_directory(tmp_path):
+    package = create_skill(tmp_path, 'sample')
+    root = tmp_path / 'workspace'
+    with Helix(HelixConfig(root=root)) as engine:
+        engine.register(package, 'sample-root')
+    orphan = root / 'branches' / 'orphan'
+    orphan.mkdir()
+    (orphan / 'SKILL.md').write_text('unreferenced', encoding='utf-8')
+
+    report = inspect_workspace(root)
+    assert report['orphaned_branches'] == ['branches/orphan']
+    assert any(
+        issue['code'] == 'branch_orphaned' and issue['severity'] == 'warning'
+        for issue in report['issues']
+    )
+
+    result = recover_workspace(root, apply=True)
+    assert orphan.is_dir()
+    assert any(issue['code'] == 'branch_orphaned' for issue in result['report']['issues'])
+
+
 def test_recover_requires_stale_lock_flag(tmp_path):
     root = tmp_path / 'workspace'
     root.mkdir()
