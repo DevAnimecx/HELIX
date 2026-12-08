@@ -8,6 +8,7 @@ generated code requires isolation before execution.
 from __future__ import annotations
 
 import json
+import math
 import os
 import time
 import urllib.error
@@ -27,6 +28,24 @@ from .schemas import (
 class _TransientModelError(RuntimeError):
     """Internal marker for a retryable provider or transport failure."""
 
+    def __init__(self, message: str, *, retry_after: float | None = None):
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
+def _parse_retry_after(value: object) -> float | None:
+    """Parse a numeric ``Retry-After`` value, ignoring unsupported forms."""
+
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        seconds = float(value.strip())
+    except ValueError:
+        return None
+    if not math.isfinite(seconds) or seconds < 0:
+        return None
+    return seconds
+
 
 class OpenAIAdapter:
     """Experimental model-backed adapter for observations and candidates."""
@@ -42,6 +61,7 @@ class OpenAIAdapter:
         event_path: Path | str | None = None,
         max_retries: int = 2,
         retry_backoff: float = 0.5,
+        max_retry_delay: float = 30.0,
     ):
         self.api_key = api_key or os.environ.get('HELIX_API_KEY')
         self.base_url = (
@@ -61,10 +81,18 @@ class OpenAIAdapter:
             raise ValueError('max_retries must be a non-negative integer')
         if retry_backoff < 0:
             raise ValueError('retry_backoff must be non-negative')
+        if (
+            isinstance(max_retry_delay, bool)
+            or not isinstance(max_retry_delay, (int, float))
+            or not math.isfinite(float(max_retry_delay))
+            or max_retry_delay < 0
+        ):
+            raise ValueError('max_retry_delay must be a non-negative finite number')
         self.max_requests = max_requests
         self.max_reported_tokens = max_reported_tokens
         self.max_retries = max_retries
         self.retry_backoff = retry_backoff
+        self.max_retry_delay = max_retry_delay
         self.requests = 0
         self.prompt_tokens = 0
         self.completion_tokens = 0
@@ -81,8 +109,10 @@ class OpenAIAdapter:
         """Call the provider with bounded retries for transient failures.
 
         Request and reported-token budgets are checked before every attempt.
-        Malformed JSON, authentication errors, and other non-transient failures
-        are not retried.
+        A numeric ``Retry-After`` header takes precedence over exponential
+        backoff, and every delay is capped by ``max_retry_delay``. Malformed
+        JSON, authentication errors, and other non-transient failures are not
+        retried.
         """
 
         attempts = self.max_retries + 1
@@ -94,7 +124,12 @@ class OpenAIAdapter:
                     raise RuntimeError(
                         f'LLM request failed after {attempts} attempt(s): {exc}'
                     ) from exc
-                time.sleep(self.retry_backoff * (2**attempt))
+                delay = self.retry_backoff * (2**attempt)
+                if exc.retry_after is not None:
+                    delay = exc.retry_after
+                delay = min(delay, self.max_retry_delay)
+                if delay:
+                    time.sleep(delay)
         raise RuntimeError('LLM request failed without an attempt')  # pragma: no cover
 
     def _call_once(self, role: str, data: dict) -> dict:
@@ -177,7 +212,14 @@ class OpenAIAdapter:
             return result
         except urllib.error.HTTPError as exc:
             if exc.code in {429, 500, 502, 503, 504}:
-                raise _TransientModelError(f'HTTP {exc.code}') from exc
+                headers = getattr(exc, 'headers', None)
+                retry_after = None
+                if headers is not None:
+                    retry_after = _parse_retry_after(headers.get('Retry-After'))
+                raise _TransientModelError(
+                    f'HTTP {exc.code}',
+                    retry_after=retry_after,
+                ) from exc
             raise RuntimeError(f'LLM request failed: HTTP {exc.code}') from exc
         except (urllib.error.URLError, TimeoutError) as exc:
             raise _TransientModelError(f'transport error: {type(exc).__name__}') from exc

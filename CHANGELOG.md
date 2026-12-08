@@ -11,6 +11,9 @@ All notable changes to HELIX are documented here. The format follows
 - Configurable workspace-lock waiting through `WorkspaceLock.acquire(timeout=...,
   poll_interval=...)` and `HelixConfig.lock_timeout` /
   `HelixConfig.lock_poll_interval`. The default remains fail-fast.
+- Numeric `Retry-After` handling in the OpenAI-compatible adapter, capped by the
+  new `max_retry_delay` setting; malformed or unsupported header values fall back
+  to exponential backoff.
 
 ## [0.1.1] - 2026-12-06
 
