@@ -168,6 +168,72 @@ class Branch:
     history: list[dict] = field(default_factory=list)
 
 
+_BRANCH_NAME_CHARS = frozenset('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_')
+
+
+def _load_branches(items: Any, packages: Path) -> dict[str, Branch]:
+    """Validate persisted frontier entries before the engine trusts them.
+
+    State is treated as untrusted input: names must be unique and path-safe,
+    branch directories must stay under ``packages``, and numeric score fields
+    must be finite. Extra or missing fields are rejected rather than guessed.
+    """
+
+    if not isinstance(items, list):
+        raise ValueError('frontier state must be a list')
+    branches: dict[str, Branch] = {}
+    for index, item in enumerate(items):
+        if not isinstance(item, dict):
+            raise ValueError(f'frontier entry {index} must be an object')
+        try:
+            branch = Branch(**item)
+        except TypeError as exc:
+            raise ValueError(f'frontier entry {index} has invalid fields: {exc}') from exc
+        if (
+            not isinstance(branch.name, str)
+            or not branch.name
+            or any(character not in _BRANCH_NAME_CHARS for character in branch.name)
+        ):
+            raise ValueError(f'frontier entry {index} has an invalid branch name')
+        if branch.name in branches:
+            raise ValueError(f'duplicate branch name: {branch.name}')
+        if not isinstance(branch.skill_name, str) or not branch.skill_name.strip():
+            raise ValueError(f'branch {branch.name} has an invalid skill name')
+        if not isinstance(branch.path, str) or not branch.path:
+            raise ValueError(f'branch {branch.name} has an invalid path')
+        resolved = Path(branch.path).resolve()
+        if packages not in resolved.parents:
+            raise ValueError(
+                f'branch {branch.name} path is outside the workspace branches directory'
+            )
+        if (
+            isinstance(branch.generation, bool)
+            or not isinstance(branch.generation, int)
+            or branch.generation < 0
+        ):
+            raise ValueError(f'branch {branch.name} has an invalid generation')
+        for field_name in ('score', 'validation', 'productivity', 'diversity'):
+            value = getattr(branch, field_name)
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, (int, float))
+                or not math.isfinite(float(value))
+            ):
+                raise ValueError(f'branch {branch.name} has an invalid {field_name}')
+        if branch.parent_branch is not None and (
+            not isinstance(branch.parent_branch, str) or not branch.parent_branch
+        ):
+            raise ValueError(f'branch {branch.name} has an invalid parent branch')
+        if not isinstance(branch.status, str) or not branch.status.strip():
+            raise ValueError(f'branch {branch.name} has an invalid status')
+        if not isinstance(branch.history, list) or any(
+            not isinstance(entry, dict) for entry in branch.history
+        ):
+            raise ValueError(f'branch {branch.name} has invalid history')
+        branches[branch.name] = branch
+    return branches
+
+
 @dataclass
 class EvalReport:
     """Summary of one explicit evaluation call."""
@@ -328,11 +394,7 @@ class Helix:
         if self.statefile.exists():
             try:
                 items = json.loads(self.statefile.read_text(encoding='utf-8'))
-                if not isinstance(items, list):
-                    raise ValueError('frontier state must be a list')
-                for item in items:
-                    branch = Branch(**item)
-                    self.branches[branch.name] = branch
+                self.branches = _load_branches(items, self.packages)
             except (OSError, json.JSONDecodeError, TypeError, ValueError) as exc:
                 raise ValueError(f'Invalid frontier state: {exc}') from exc
         self.hierarchy: Hierarchy | None = None

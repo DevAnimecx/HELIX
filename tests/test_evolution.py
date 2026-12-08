@@ -1,4 +1,5 @@
 import asyncio
+import json
 from pathlib import Path
 
 import pytest
@@ -126,6 +127,47 @@ def test_invalid_frontier_state_is_rejected_without_opening_store(tmp_path):
     with pytest.raises(ValueError):
         Helix(HelixConfig(root=root))
     assert not (root / 'strategies.sqlite').exists()
+
+
+def test_frontier_rejects_duplicate_names_and_escaping_paths(tmp_path):
+    package = create_skill(tmp_path, 'sample')
+    root = tmp_path / 'state'
+    with Helix(HelixConfig(root=root)) as engine:
+        engine.register(package, 'valid-name')
+    statefile = root / 'frontier.json'
+    original = json.loads(statefile.read_text(encoding='utf-8'))
+
+    statefile.write_text(json.dumps([*original, original[0]]), encoding='utf-8')
+    with pytest.raises(ValueError, match='duplicate branch name'):
+        Helix(HelixConfig(root=root))
+
+    escaped = dict(original[0], name='escaped', path=str(package))
+    statefile.write_text(json.dumps([escaped]), encoding='utf-8')
+    with pytest.raises(ValueError, match='outside the workspace'):
+        Helix(HelixConfig(root=root))
+
+
+def test_frontier_rejects_invalid_entry_fields(tmp_path):
+    package = create_skill(tmp_path, 'sample')
+    root = tmp_path / 'state'
+    with Helix(HelixConfig(root=root)) as engine:
+        engine.register(package, 'valid-name')
+    statefile = root / 'frontier.json'
+    original = json.loads(statefile.read_text(encoding='utf-8'))
+
+    mutations = [
+        ({'score': float('nan')}, 'invalid score'),
+        ({'generation': -1}, 'invalid generation'),
+        ({'history': ['not-an-object']}, 'invalid history'),
+        ({'unexpected': True}, 'invalid fields'),
+    ]
+    for changes, message in mutations:
+        statefile.write_text(
+            json.dumps([dict(original[0], **changes)]),
+            encoding='utf-8',
+        )
+        with pytest.raises(ValueError, match=message):
+            Helix(HelixConfig(root=root))
 
 
 def test_register_rejects_duplicate_and_bad_names(tmp_path):

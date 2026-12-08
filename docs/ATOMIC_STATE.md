@@ -44,6 +44,12 @@ owner. `HelixConfig.lock_timeout` defaults to `0` (fail fast), and
 make the lock authoritative or distributed; a stale lock still requires explicit
 recovery.
 
+On startup, `Helix` validates `frontier.json` before using it: entries must be
+objects with unique, path-safe branch names; branch paths must resolve under the
+workspace `branches/` directory; generations must be non-negative integers;
+scores must be finite; and history must be a list of objects. Invalid state is
+rejected with `Invalid frontier state` instead of being partially loaded.
+
 `helix workspace status PATH` reports, without modifying anything:
 
 - whether the lock exists and whether its recorded PID appears alive;

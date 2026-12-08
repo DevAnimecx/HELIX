@@ -22,6 +22,9 @@ All notable changes to HELIX are documented here. The format follows
   directories are warnings and are never deleted by recovery.
 - `helix workspace status --fail-on-errors` exits `1` when the integrity report
   contains an error-severity issue, enabling scripted checks.
+- Fail-closed frontier loading: duplicate names, escaping branch paths, invalid
+  generations, non-finite scores, malformed history, and unexpected fields are
+  rejected before the engine trusts persisted branch state.
 
 ## [0.1.1] - 2026-12-06
 
