@@ -38,6 +38,12 @@ workspace raises `WorkspaceLocked` instead of overwriting frontier state.
 `lock_workspace=False` exists for read-only or single-process test setups; it
 does not make concurrent writers safe.
 
+`WorkspaceLock.acquire(timeout=..., poll_interval=...)` can wait for a live
+owner. `HelixConfig.lock_timeout` defaults to `0` (fail fast), and
+`HelixConfig.lock_poll_interval` defaults to `0.1` seconds. Waiting does not
+make the lock authoritative or distributed; a stale lock still requires explicit
+recovery.
+
 `helix workspace status PATH` reports, without modifying anything:
 
 - whether the lock exists and whether its recorded PID appears alive;

@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import json
+import math
 import random
 import shutil
 import sqlite3
@@ -74,6 +75,8 @@ class HelixConfig:
     environment_overrides: dict[str, dict[str, Any]] = field(default_factory=dict)
     environment_types: dict[str, type] = field(default_factory=dict)
     lock_workspace: bool = True
+    lock_timeout: float = 0.0
+    lock_poll_interval: float = 0.1
 
     def __post_init__(self) -> None:
         self.root = Path(self.root).resolve()
@@ -122,6 +125,20 @@ class HelixConfig:
             raise ValueError('environment_name is required for environment settings')
         if not isinstance(self.lock_workspace, bool):
             raise ValueError('lock_workspace must be a boolean')
+        if (
+            isinstance(self.lock_timeout, bool)
+            or not isinstance(self.lock_timeout, (int, float))
+            or not math.isfinite(float(self.lock_timeout))
+            or self.lock_timeout < 0
+        ):
+            raise ValueError('lock_timeout must be a non-negative finite number')
+        if (
+            isinstance(self.lock_poll_interval, bool)
+            or not isinstance(self.lock_poll_interval, (int, float))
+            or not math.isfinite(float(self.lock_poll_interval))
+            or self.lock_poll_interval <= 0
+        ):
+            raise ValueError('lock_poll_interval must be a positive finite number')
 
 
 @dataclass
@@ -324,7 +341,10 @@ class Helix:
                 raise ValueError(f'Routing hierarchy not found: {config.routing_path}')
             self.hierarchy = Hierarchy.load(config.routing_path)
         self._lock = WorkspaceLock(self.root, enabled=config.lock_workspace)
-        self._lock.acquire()
+        self._lock.acquire(
+            timeout=config.lock_timeout,
+            poll_interval=config.lock_poll_interval,
+        )
         self._closed = False
         try:
             self.strategies = StrategyStore(self.root / 'strategies.sqlite')

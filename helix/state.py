@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import math
 import os
 import time
 import uuid
@@ -158,9 +159,30 @@ class WorkspaceLock:
         self._held = False
         self._token: str | None = None
 
-    def acquire(self) -> WorkspaceLock:
+    def acquire(self, *, timeout: float = 0.0, poll_interval: float = 0.1) -> WorkspaceLock:
+        """Acquire the lock, optionally waiting for another owner to release it.
+
+        ``timeout=0`` preserves the fail-fast default. A positive timeout polls
+        for up to that many seconds. The lock is still a local best-effort guard,
+        not a distributed lock or security boundary.
+        """
+
         if not self.enabled or self._held:
             return self
+        if (
+            isinstance(timeout, bool)
+            or not isinstance(timeout, (int, float))
+            or not math.isfinite(float(timeout))
+            or timeout < 0
+        ):
+            raise ValueError('timeout must be a non-negative finite number')
+        if (
+            isinstance(poll_interval, bool)
+            or not isinstance(poll_interval, (int, float))
+            or not math.isfinite(float(poll_interval))
+            or poll_interval <= 0
+        ):
+            raise ValueError('poll_interval must be a positive finite number')
         self.root.mkdir(parents=True, exist_ok=True)
         token = uuid.uuid4().hex
         payload = {
@@ -169,17 +191,25 @@ class WorkspaceLock:
             'created': time.time(),
             'host': os.environ.get('COMPUTERNAME') or os.environ.get('HOSTNAME') or '',
         }
-        try:
-            descriptor = os.open(
-                self.path,
-                os.O_CREAT | os.O_EXCL | os.O_WRONLY,
-                0o600,
-            )
-        except FileExistsError as exc:
-            owner = read_lock(self.root)
-            raise WorkspaceLocked(
-                f'Workspace is locked by another process: {json.dumps(owner)}'
-            ) from exc
+        deadline = time.monotonic() + float(timeout)
+        while True:
+            try:
+                descriptor = os.open(
+                    self.path,
+                    os.O_CREAT | os.O_EXCL | os.O_WRONLY,
+                    0o600,
+                )
+            except FileExistsError as exc:
+                owner = read_lock(self.root)
+                remaining = deadline - time.monotonic()
+                if timeout == 0 or remaining <= 0:
+                    waited = f' after waiting {float(timeout):g}s' if timeout else ''
+                    raise WorkspaceLocked(
+                        f'Workspace is locked by another process{waited}: {json.dumps(owner)}'
+                    ) from exc
+                time.sleep(min(float(poll_interval), remaining))
+                continue
+            break
         try:
             with os.fdopen(descriptor, 'w', encoding='utf-8', newline='\n') as handle:
                 json.dump(payload, handle, indent=2)

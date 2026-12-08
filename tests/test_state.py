@@ -1,6 +1,8 @@
 import json
 import os
 import stat
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -55,6 +57,66 @@ def test_engine_holds_single_writer_lock(tmp_path):
     second = Helix(HelixConfig(root=tmp_path))
     second.close()
     assert lock_status(tmp_path)['locked'] is False
+
+
+def test_workspace_lock_waits_for_release(tmp_path):
+    first = WorkspaceLock(tmp_path).acquire()
+
+    def release() -> None:
+        time.sleep(0.15)
+        first.release()
+
+    thread = threading.Thread(target=release)
+    thread.start()
+    second = WorkspaceLock(tmp_path)
+    try:
+        second.acquire(timeout=2, poll_interval=0.01)
+        assert lock_status(tmp_path)['locked'] is True
+    finally:
+        second.release()
+        thread.join()
+        first.release()
+    assert lock_status(tmp_path)['locked'] is False
+
+
+def test_workspace_lock_times_out(tmp_path):
+    first = WorkspaceLock(tmp_path).acquire()
+    try:
+        with pytest.raises(WorkspaceLocked, match='after waiting'):
+            WorkspaceLock(tmp_path).acquire(timeout=0.05, poll_interval=0.01)
+    finally:
+        first.release()
+
+
+def test_workspace_lock_rejects_invalid_wait_configuration(tmp_path):
+    for timeout in (-1, float('nan'), float('inf'), True):
+        with pytest.raises(ValueError, match='timeout'):
+            WorkspaceLock(tmp_path).acquire(timeout=timeout)
+    for interval in (0, -1, float('nan'), float('inf'), True):
+        with pytest.raises(ValueError, match='poll_interval'):
+            WorkspaceLock(tmp_path).acquire(poll_interval=interval)
+
+
+def test_engine_config_validates_lock_wait(tmp_path):
+    with pytest.raises(ValueError, match='lock_timeout'):
+        HelixConfig(root=tmp_path, lock_timeout=-1)
+    with pytest.raises(ValueError, match='lock_poll_interval'):
+        HelixConfig(root=tmp_path, lock_poll_interval=0)
+
+
+def test_engine_uses_configured_lock_wait(tmp_path):
+    first = WorkspaceLock(tmp_path).acquire()
+    try:
+        with pytest.raises(WorkspaceLocked, match='after waiting'):
+            Helix(
+                HelixConfig(
+                    root=tmp_path,
+                    lock_timeout=0.05,
+                    lock_poll_interval=0.01,
+                )
+            )
+    finally:
+        first.release()
 
 
 def test_lock_can_be_disabled_for_read_only_tests(tmp_path):

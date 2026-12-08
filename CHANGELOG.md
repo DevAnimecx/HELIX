@@ -6,6 +6,12 @@ All notable changes to HELIX are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Configurable workspace-lock waiting through `WorkspaceLock.acquire(timeout=...,
+  poll_interval=...)` and `HelixConfig.lock_timeout` /
+  `HelixConfig.lock_poll_interval`. The default remains fail-fast.
+
 ## [0.1.1] - 2026-12-06
 
 This is a large feature and hardening update over `0.1.0`. It integrates the
